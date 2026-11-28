@@ -21,7 +21,7 @@ Extract, and run it. There is nothing to install and nothing to copy.
 | | |
 |---|---|
 | Windows | `UnclaimedWorld.exe` |
-| Linux | `./UnclaimedWorld` — you may need `chmod +x UnclaimedWorld` first |
+| Linux | `sh UnclaimedWorld.sh` — starts it with the Steam overlay (Shift+Tab, FPS counter, F12) when Steam is installed; `./UnclaimedWorld` also works, without the overlay |
 | macOS | `./UnclaimedWorld` — see Gatekeeper, below |
 
 .NET 8 must be installed: <https://dotnet.microsoft.com/download/dotnet/8.0>
@@ -114,7 +114,7 @@ Your Steam install is not modified. Nothing here writes to it.
 | | |
 |---|---|
 | Windows | `UnclaimedWorld.exe` |
-| Linux | `./UnclaimedWorld` — you may need `chmod +x UnclaimedWorld` first |
+| Linux | `sh UnclaimedWorld.sh` — starts it with the Steam overlay (Shift+Tab, FPS counter, F12) when Steam is installed; `./UnclaimedWorld` also works, without the overlay |
 | macOS | `./UnclaimedWorld` — see Gatekeeper, below |
 
 .NET 8 must be installed: <https://dotnet.microsoft.com/download/dotnet/8.0>

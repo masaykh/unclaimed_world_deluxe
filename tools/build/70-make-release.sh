@@ -240,6 +240,14 @@ for rid in $RIDS; do
     echo "  ! assets/MainMenuIntro.uwanim missing - the menu will be a still image" >&2
   fi
 
+  # Linux only: starts the game with the Steam overlay, which Steam preloads only into games it
+  # launches itself (assets/linux/UnclaimedWorld.sh says why). Run as `sh UnclaimedWorld.sh`,
+  # so 7-Zip dropping the executable bit does not matter; the script restores the game's.
+  if [ "$PUBRID" = "linux-x64" ]; then
+    cp assets/linux/UnclaimedWorld.sh "$app/"
+    chmod +x "$app/UnclaimedWorld.sh" 2>/dev/null || true
+  fi
+
   # --- port-content: WITHOUT THIS THE GAME DOES NOT START -------------------------------------
   # The player's Content/ cannot be used as it is, and both reasons are fatal rather than
   # cosmetic:
