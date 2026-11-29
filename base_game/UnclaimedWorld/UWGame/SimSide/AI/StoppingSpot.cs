@@ -71,12 +71,6 @@ public static class StoppingSpot
 	// this many tiles of the destination (issue #33, question 4; Lars: "5 tiles?").
 	public const int TravelTerminalTiles = 5;
 
-	// OPEN (issue #33): below this AllegianceRelation.Relation two sides are at war, and neither
-	// sees the other's reservations. The studio's data uses 0 for hostile, 0.5 for neutral and 1
-	// for friendly ("0 war/hate, 1: alliance?" in AllegianceRelation), so neutral sides share.
-	// Two sides with no relation at all share too.
-	public const float HostileRelationBelow = 0.25f;
-
 	// How long the driver's remark stays over his head when no spot is found.
 	private const float RemarkSeconds = 4f;
 
@@ -204,26 +198,6 @@ public static class StoppingSpot
 		return !holderOnPlaySite
 			|| (!holderHasDriver
 				&& Vector2.Distance(new Vector2(holderLocation.X, holderLocation.Y), new Vector2(spot.X, spot.Y)) > AtSpotDistance);
-	}
-
-	/// <summary>
-	/// Two sides at war, by AllegianceRelation.Relation - null when they have none. Pure, for the
-	/// tests; IsHostile looks the relation up.
-	/// </summary>
-	public static bool IsHostileRelation(float? relation)
-	{
-		return relation.HasValue && relation.Value < HostileRelationBelow;
-	}
-
-	/// <summary>Whether <paramref name="other"/>'s reservations are hidden from <paramref name="own"/>.</summary>
-	public static bool IsHostile(Allegiance own, Allegiance other)
-	{
-		if (own == null || other == null || own == other)
-		{
-			return false;
-		}
-		AllegianceRelation relation = The.Sim?.World?.GetRelationBetweenAllegianceIDs(own.ID, other.ID);
-		return IsHostileRelation(relation?.Relation);
 	}
 
 	/// <summary>
@@ -481,7 +455,7 @@ public static class StoppingSpot
 		}
 		LookUp<Allegiance, AllegianceID>.IterateMembers(delegate(Allegiance other)
 		{
-			if (other != own && other.SharedKnowledge != null && other.SharedKnowledge.StopLocks.Count > 0 && !IsHostile(own, other))
+			if (other != own && other.SharedKnowledge != null && other.SharedKnowledge.StopLocks.Count > 0 && !Allegiance.IsHostile(own, other))
 			{
 				locks.AddRange(other.SharedKnowledge.StopLocks);
 			}

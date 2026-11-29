@@ -1,11 +1,12 @@
+using Microsoft.Xna.Framework;
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using Microsoft.Xna.Framework;
 using UWGame;
 using UWGame.Control.Replays;
 using UWGame.SimSide;
 using UWGame.SimSide.AI;
 using UWGame.SimSide.AI.Goals;
+using UWGame.SimSide.Allegiances;
 using UWGame.SimSide.Entities;
 using UWGame.SimSide.Maps;
 using UWGame.SimSide.Snapshots;
@@ -61,10 +62,10 @@ public sealed class StoppingSpotTests
     public void OnlySidesAtWarIgnoreEachOthersReservations()
     {
         // The studio's relation data: 0 hostile, 0.5 neutral, 1 friendly.
-        Assert.IsTrue(StoppingSpot.IsHostileRelation(0f), "at war");
-        Assert.IsFalse(StoppingSpot.IsHostileRelation(0.5f), "neutral - a trader from a colony we have no quarrel with");
-        Assert.IsFalse(StoppingSpot.IsHostileRelation(1f), "allied");
-        Assert.IsFalse(StoppingSpot.IsHostileRelation(null), "no relation at all");
+        Assert.IsTrue(Allegiance.IsHostileRelation(0f), "at war");
+        Assert.IsFalse(Allegiance.IsHostileRelation(0.5f), "neutral - a trader from a colony we have no quarrel with");
+        Assert.IsFalse(Allegiance.IsHostileRelation(1f), "allied");
+        Assert.IsFalse(Allegiance.IsHostileRelation(null), "no relation at all");
     }
 
     [TestMethod]
