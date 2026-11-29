@@ -82,7 +82,9 @@ public class Snapshotter
 		/// purpose, and flies to its tile as the studio's did, without re-checking.
 		/// </summary>
 		StoppingSpots = 11u,
-		VTOLLocomotor = 12u
+		VTOLLocomotor = 12u,
+		AircraftPassengerRoutes = 13u,
+		AircraftPassengerDropoff = 14u
 	}
 
 	public struct TypeInformation

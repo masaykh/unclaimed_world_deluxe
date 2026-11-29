@@ -736,12 +736,13 @@ namespace UWGame.SimSide.AI.Goals
         {
             Point destinationTile = DestinationTilePos.Value.ToPoint();
             Entity aircraft = Entity.FindByID(aircraftID);
-            AddSubgoal(new GoalTakeoff(entity));
+            // BASE: the takeoff goal needs the intended landing tile to accept only feasible passenger requests.
+            AddSubgoal(new GoalTakeoff(entity, destinationTile));
             if (aircraft != null && StoppingSpot.Find(entity, aircraft, destinationTile, StopPurpose.Travel, out Vector3 spot))
             {
                 Point landing = MapManager.WorldPosToTile(spot);
                 AddSubgoal(new GoalFlyToPosition(entity, landing, StopPurpose.Travel, destinationTile));
-                AddSubgoal(new GoalLand(entity));
+                AddSubgoal(new GoalLand(entity, destinationTile));
                 if (landing != destinationTile && IsFinalDestination)
                 {
                     AddSubgoal(new GoalExitVehicle(entity, aircraftID));
@@ -750,7 +751,7 @@ namespace UWGame.SimSide.AI.Goals
                 return;
             }
             AddSubgoal(new GoalFlyToPosition(entity, destinationTile));
-            AddSubgoal(new GoalLand(entity));
+            AddSubgoal(new GoalLand(entity, destinationTile));
         }
 
         private void GoByVehicle(IKnownEntityData vehicleToUse)

@@ -3637,12 +3637,25 @@ public class PlaceGameEntities
 	{
         The.MapUI.ZoomToMapPosition(5, 2);
         Expedition expedition = new Expedition(The.Sim.PlaySite.PlayerAllegiance, "Start", "Start", MapManager.TileToWorldPos(new Point(5, 5)));
-        PlacePerson("Ward", "Conlan", Reproduction.Male, new Point(5, 2), Color.White, 52f, noSkills: false, "blue1", expedition).SetRotationAndDir(-(float)Math.PI / 2f);
-        
-		AddColonyItem("item:sentryWeaponMount", new Point(6, 2));
+        PlacePerson("Ward", "Conlan", Reproduction.Male, new Point(5, 1), Color.White, 52f, noSkills: false, "blue1", expedition).SetRotationAndDir(-(float)Math.PI / 2f);
+        PlacePerson("Ines", "Conlan", Reproduction.Female, new Point(5, 4), Color.White, 38f, noSkills: false, "blue1", expedition);
+
+        AddColonyItem("item:sentryWeaponMount", new Point(6, 2));
+
+        Entity entity = new Entity(GameData.Instance.AllEntityTypes["item:blackPowderRifleAmmo"]);
+        AddColonyItem(entity, new Point(5, 5));
+        entity.Item.Ammunition.NoOfRounds = 1;
+        Entity entity2 = new Entity(GameData.Instance.AllEntityTypes["item:gunpowderRifle"]);
+        AddColonyItem(entity2, new Point(5, 5));
+
+        entity = new Entity(GameData.Instance.AllEntityTypes["item:blackPowderRifleAmmo"]);
+        AddColonyItem(entity, new Point(5, 5));
+        entity.Item.Ammunition.NoOfRounds = 1;
+        entity2 = new Entity(GameData.Instance.AllEntityTypes["item:gunpowderRifle"]);
+        AddColonyItem(entity2, new Point(5, 5));
 
         // why does it have Intelligence, and allegiance..?
-        AddColonyVehicle(new Entity(GameData.Instance.AllEntityTypes["entity:skimmer"]), new Point(9, 2));
+        AddColonyVehicle(new Entity(GameData.Instance.AllEntityTypes["entity:skimmer"]), new Point(5, 6));
     }
 
     /// <summary>

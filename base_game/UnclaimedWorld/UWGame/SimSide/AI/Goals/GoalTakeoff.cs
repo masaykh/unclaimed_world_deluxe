@@ -9,6 +9,7 @@ using UWGame.ClientSide.Renderables;
 using UWGame.SimSide.Snapshots;
 using UWGame.SimSide.Entities.Containers;
 using UWGame.SimSide.Entities.Containers.Components;//TODO DECOUPLE
+using UWGame.SimSide.Systems.Triggers;
 namespace UWGame.SimSide.AI.Goals
 {
     public class GoalTakeoff : CompositeGoal
@@ -30,6 +31,7 @@ namespace UWGame.SimSide.AI.Goals
           }
           private Point destination;*/
         private Vector3 destinationPoint;
+        private Point? plannedDestination;
 
         /// <summary>
         /// The "close enough" limit, if the tank is inside this many pixel 
@@ -44,9 +46,14 @@ namespace UWGame.SimSide.AI.Goals
 
 
         public GoalTakeoff(Entity owner)
+            : this(owner, null)
+        {
+        }
+
+        public GoalTakeoff(Entity owner, Point? plannedDestination)
             : base(owner)
         {
-
+            this.plannedDestination = plannedDestination;
         }
 
         /// <summary>
@@ -57,7 +64,7 @@ namespace UWGame.SimSide.AI.Goals
         {
             base.DoVersion(sn); // each class in the class hierarchy snapshots and maintains their own version.
 
-            version = sn.DoVersion(Snapshotter.Version.GoalWaitAnimationTarget);
+            version = sn.DoVersion(Snapshotter.Version.AircraftPassengerRoutes);
             return version;
         }
 
@@ -81,6 +88,12 @@ namespace UWGame.SimSide.AI.Goals
             this.destinationPoint = sn.DoVector3(destinationPoint);
             if (version == Snapshotter.Version.VehicleAnimationRequests)
                 sn.DoBool(false);
+            if (version >= Snapshotter.Version.AircraftPassengerRoutes)
+            {
+                bool hasPlannedDestination = sn.DoBool(plannedDestination.HasValue);
+                Point destination = sn.DoPoint(plannedDestination ?? Point.Zero);
+                plannedDestination = hasPlannedDestination ? destination : null;
+            }
 
             sn.Ignore(Aircraft);
             sn.Ignore(vehicleComponent);
@@ -101,7 +114,53 @@ namespace UWGame.SimSide.AI.Goals
             vehicleComponent = Aircraft?.Vehicle;
         }
 
+        public override bool HandleMessage(Message message)
+        {
+            if (ForwardMessageToFrontMostSubgoal(message))
+            {
+                return true;
+            }
 
+            if (message.MessageType == Message.MessageTypes.OKImOn)
+            {
+                return true;
+            }
+
+            if (message.MessageType != Message.MessageTypes.PickMeUp)
+            {
+                return false;
+            }
+
+            if (Aircraft == null || vehicleComponent == null || !plannedDestination.HasValue
+                || StartsInTheAir(Aircraft.PlaySiteLocation.Z))
+            {
+                return true;
+            }
+
+            FromTo request = (FromTo)message.OtherInfo;
+            if (Maps.MapManager.WorldPosToTile(request.To) != plannedDestination.Value
+                || vehicleComponent.Passengers.Count + vehicleComponent.WaitingForPassengers
+                    >= ((VehicleContainerType)Aircraft.EntityType.ContainerType).MaxPassengers)
+            {
+                return true;
+            }
+
+            foreach (Passenger scheduledPassenger in vehicleComponent.PassengerItinerary)
+            {
+                if (scheduledPassenger != null && scheduledPassenger.Entity == message.Sender)
+                {
+                    return true;
+                }
+            }
+
+            vehicleComponent.PassengerItinerary.Add(new Passenger(null, 0, request.To, message.Sender));
+            vehicleComponent.WaitingForPassengers++;
+
+            // BASE: send the vehicle position before the wait can activate; GoalFollowPath computes the offset.
+            message.Sender.SendMessage(new Message(entity, Message.MessageTypes.GoToRendezvousPoint, Aircraft.PlaySiteLocation));
+            AddSubgoal(new GoalWaitForPassenger(entity, 12, message.Sender));
+            return true;
+        }
 
         protected override void Activate()
         {
@@ -157,6 +216,25 @@ namespace UWGame.SimSide.AI.Goals
                 // 2026-11-17). A speed, not a position: nothing jumps.
                 Aircraft.Locomotor.VTOLLocomotor.VerticalSpeed = 0f;
                 return;
+            }
+
+            // BASE: a pilot already in the aircraft may not have a driven-vehicle trigger.
+            entity.AttachTrigger(new Trigger(entity, null, GameData.Instance.AllTriggerTypes["drivenVehicle"]));
+
+            // BASE: wait for passengers reserved to board before starting the engines.
+            int passengersToWaitFor = vehicleComponent.WaitingForPassengers;
+            foreach (Passenger passenger in vehicleComponent.PassengerItinerary)
+            {
+                if (passengersToWaitFor == 0)
+                {
+                    break;
+                }
+
+                if (passenger != null && passenger.Entity != null && !vehicleComponent.Passengers.Contains(passenger.Entity))
+                {
+                    AddSubgoal(new GoalWaitForPassenger(entity, 12, passenger.Entity));
+                    passengersToWaitFor--;
+                }
             }
 
             // Request both engine starts and both door closures concurrently. The three-second

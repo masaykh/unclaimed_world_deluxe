@@ -21,11 +21,12 @@ namespace UWGame.SimSide.AI.Goals
         private VehicleContainer vehicleComponent;
 
         private Vector3 destinationPoint;
+        private Point? passengerDestination;
 
-        public GoalLand(Entity owner)
+        public GoalLand(Entity owner, Point? passengerDestination = null)
             : base(owner)
         {
-
+            this.passengerDestination = passengerDestination;
         }
 
         /// <summary>
@@ -36,7 +37,7 @@ namespace UWGame.SimSide.AI.Goals
         {
             base.DoVersion(sn); // each class in the class hierarchy snapshots and maintains their own version.
 
-            version = sn.DoVersion(Snapshotter.Version.VehicleSnapshotReferences); // increase this number and make sure to add repair code in DoSnapshot to bring older versions up to this new version!
+            version = sn.DoVersion(Snapshotter.Version.AircraftPassengerDropoff);
             return version;
         }
 
@@ -56,6 +57,12 @@ namespace UWGame.SimSide.AI.Goals
 
             aircraftID = sn.DoEntityID(aircraftID);
             this.destinationPoint = sn.DoVector3(destinationPoint);
+            if (version >= Snapshotter.Version.AircraftPassengerDropoff)
+            {
+                bool hasPassengerDestination = sn.DoBool(passengerDestination.HasValue);
+                Point destination = sn.DoPoint(passengerDestination ?? Point.Zero);
+                passengerDestination = hasPassengerDestination ? destination : null;
+            }
 
             sn.Ignore(Aircraft);
             sn.Ignore(vehicleComponent);
@@ -154,6 +161,18 @@ namespace UWGame.SimSide.AI.Goals
 
                 Aircraft.Renderable.StartAdditionalAnimation("propeller_right_stop", Playback.Forwards, StartingPoint.FromBeginning, BlendMode.Normal); //TODO DECOUPLE
                 Aircraft.Renderable.StartAdditionalAnimation("propeller_left_stop", Playback.Forwards, StartingPoint.FromBeginning, BlendMode.Normal); //TODO DECOUPLE
+
+                // BASE: complete passenger rides only after landing at their requested destination.
+                for (int i = vehicleComponent.PassengerItinerary.Count - 1; i >= 0; i--)
+                {
+                    Passenger passenger = vehicleComponent.PassengerItinerary[i];
+                    Point dropoffTile = passengerDestination ?? Aircraft.MapPosition.Value;
+                    if (passenger != null && passenger.Entity != null && vehicleComponent.Passengers.Contains(passenger.Entity)
+                        && MapManager.WorldPosToTile(passenger.Destination) == dropoffTile)
+                    {
+                        vehicleComponent.TellPassengerToGetOff(entity, passenger);
+                    }
+                }
 
                 Status = Status.Completed;
             }
