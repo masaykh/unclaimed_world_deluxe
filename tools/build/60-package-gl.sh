@@ -219,6 +219,14 @@ for pair in linux-x64:libsteam_api.so osx-x64:libsteam_api.dylib; do
   fi
 done
 
+# ---- 6. Linux: start with the Steam overlay ------------------------------------------------
+# Steam preloads its overlay only into games it launches itself; this package runs from its own
+# folder, so ./UnclaimedWorld never gets Shift+Tab, the FPS counter or F12 (Kastuk, Ubuntu).
+# UnclaimedWorld.sh preloads it. Harmless on Windows, where nothing runs it.
+cp -p assets/linux/UnclaimedWorld.sh "$PKG/"
+chmod +x "$PKG/UnclaimedWorld.sh" 2>/dev/null || true
+echo "==> Linux launch script: UnclaimedWorld.sh"
+
 echo
 echo "==> packaged: $PKG"
 echo "    $(find "$PKG" -type f | wc -l) files, $(du -sh "$PKG" | cut -f1)"
