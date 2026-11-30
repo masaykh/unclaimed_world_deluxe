@@ -35,25 +35,45 @@ internal class GoalHaul : CompositeGoal, ITopLevelGoal
 
 	private EntityGroupID ownerOfJobsID;
 
-	private Queue<GoalHaul> goalsToNest = new Queue<GoalHaul>();
+    /// <summary>
+    /// only the outer goal will have this collection of additional hauling goals, waiting to be added and activated
+    /// </summary>
+    private Queue<GoalHaul> goalsToNest = new Queue<GoalHaul>();
 
 	private Queue<GoalID> snapshotGoalsToNest;
 
-	private List<GoalHaul> addedNestedGoals = new List<GoalHaul>();
+
+    /// <summary>
+    /// nested goals that have been added, but may not have been activated yet - still needs to be cancelled because they have a lock on their job.
+    /// </summary>
+    private List<GoalHaul> addedNestedGoals = new List<GoalHaul>();
 
 	private List<GoalID> snapshotAddedNestedGoals;
 
-	public GoalHaul ParentGoal;
+
+    /// <summary>
+    /// used when this goal is nested:
+    /// </summary>
+    public GoalHaul ParentGoal;
 
 	private GoalID? snapshotParent;
 
 	private EntityID? vehicleID;
 
-	public List<HaulingJob> DestinationPiledItemJobs;
+    /// <summary>
+    /// this is used when unloading from a vehicle to a building:
+    /// 
+    /// TODO!
+    /// </summary>
+    public List<HaulingJob> DestinationPiledItemJobs;
 
 	private List<JobID> snapshotDestinationPiledItemJobs;
 
-	private List<Tuple<HaulingJob, IKnownEntityData>> SourcePiledItemJobs;
+    /// <summary>
+    /// this is used when loading a vehicle in order to load multiple items at a time from the same tile
+	/// TODO: refactor to EntityID
+    /// </summary>
+    private List<Tuple<HaulingJob, IKnownEntityData>> SourcePiledItemJobs;
 
 	public bool DestinationPileIsHandled;
 
@@ -61,12 +81,19 @@ internal class GoalHaul : CompositeGoal, ITopLevelGoal
 
 	private bool isFindingExtraJobs;
 
-	public bool IsOuterGoal = true;
+
+    /// <summary>
+    /// this flag is used to decide if the vehicle can be freed after the goal terminates
+    /// </summary>
+    public bool IsOuterGoal = true;
 
 	/// <summary>ToolCareMod: only the outer goal makes room (DropItemsOverCapacity), before anything is picked up.</summary>
 	protected override bool MayCarryBackFirst => IsOuterGoal;
 
-	public bool IsStandingBentOverItem;
+    /// <summary>
+    /// if this has been set from the outer hauling goal, we won't bend down to pick up...
+    /// </summary>
+    public bool IsStandingBentOverItem;
 
 	private bool isCancelled;
 
@@ -140,58 +167,74 @@ internal class GoalHaul : CompositeGoal, ITopLevelGoal
 	protected override void Activate()
 	{
 		if (IsOuterGoal)
-		{
-			job.TakeJob(entity);
+        {
+			// nested (additional hauling jobs) have already been taken
+            job.TakeJob(entity);
 		}
+
 		if (!job.Item.HasValue)
 		{
 			base.Status = Status.Failed;
 		}
 		else
 		{
-			if (EntityResultCausesFailedGoal(entityIntelligence.GetKnownData(job.Item.Value, out var data)))
+			if (EntityResultCausesFailedGoal(entityIntelligence.GetKnownData(job.Item.Value, out var itemData)))
 			{
 				return;
 			}
-			IKnownEntityData data2 = null;
+
+			IKnownEntityData vehicleData = null;
 			if (vehicleID.HasValue)
 			{
-				if (EntityResultCausesFailedGoal(entityIntelligence.GetKnownData(vehicleID.Value, out data2)))
+				if (EntityResultCausesFailedGoal(entityIntelligence.GetKnownData(vehicleID.Value, out vehicleData)))
 				{
 					return;
 				}
-				entityIntelligence.Allegiance.SharedKnowledge.SetInUseBy(data2.EntityID, entity.EntityID);
+				entityIntelligence.Allegiance.SharedKnowledge.SetInUseBy(vehicleData.EntityID, entity.EntityID);
 			}
-			if (!data.AssignedToJob.HasValue || data.AssignedToJob == job.ID)
+
+            // abort if someone else is going for the item:
+            // Item can be null? Cancelled job?   
+            if (!itemData.AssignedToJob.HasValue || itemData.AssignedToJob == job.ID)
 			{
 				base.Status = Status.Active;
 				isActivated = true;
-				data.AssignedToJob = job.ID;
+				itemData.AssignedToJob = job.ID;
+
 				RemoveAllSubgoals();
+
 				entity.AgentStorage.MountedToolOrWeapon = null;
-				if (IsOuterGoal)
+
+                // add more hauling jobs
+                if (IsOuterGoal)
 				{
-					ExtraCargoResult extraCargoResult = FindExtraCargo(data, data2);
-					if (base.Status == Status.Failed)
+					ExtraCargoResult extraCargoResult = FindExtraCargo(itemData, vehicleData); // can fail
+                    if (base.Status == Status.Failed)
 					{
 						return;
 					}
+
 					if (extraCargoResult == ExtraCargoResult.Wait)
 					{
 						base.Status = Status.Inactive;
 						return;
 					}
-					DropItemsOverCapacity(data);
-					if (base.Status == Status.Failed)
+
+					DropItemsOverCapacity(itemData); // can fail
+
+                    if (base.Status == Status.Failed)
 					{
 						return;
 					}
-					if (job.RequiresBoldStance)
-					{
+
+					if (job.RequiresBoldStance) // outer goal only..? would it be better to set Bold after the item is reached...?
+                    {
 						entityIntelligence.SetBoldStance();
 					}
 				}
-				UnfoldGoal(data);
+
+                // will mount certain items: - TODO: only Outer goal!!!
+                UnfoldGoal(itemData);
 			}
 			else
 			{
@@ -248,97 +291,142 @@ internal class GoalHaul : CompositeGoal, ITopLevelGoal
 
 	private void UnfoldGoal(IKnownEntityData itemData)
 	{
-		Vector3 playSiteLocation = itemData.PlaySiteLocation;
+		Vector3 knownItemLocation = itemData.PlaySiteLocation;
 		if (!vehicleID.HasValue)
 		{
 			if (IsOuterGoal && job.ToLocation.HasValue)
-			{
-				float num = Common.DistanceOctile(entityIntelligence.CurrentExpedition.Location.Value, job.ToLocation.Value);
-				float num2 = Common.DistanceOctile(entityIntelligence.CurrentExpedition.Location.Value, playSiteLocation);
-				Vector3 destination = ((!(num > num2)) ? playSiteLocation : job.ToLocation.Value);
-				// MOD: HideGearMod - a long haul asks for hauling gear; null (the studio's call) without it.
-				List<UWGame.SimSide.Items.ItemType.TaskType> gearTasks = null;
+            {
+				// arm ourselves if needed. pick the furthest point from camp:
+                float distanceToDestinationFromCamp = Common.DistanceOctile(entityIntelligence.CurrentExpedition.Location.Value, job.ToLocation.Value);
+				float distanceToItemFromCamp = Common.DistanceOctile(entityIntelligence.CurrentExpedition.Location.Value, knownItemLocation);
+				
+				////Vector3 destination = ((!(distanceToDestinationFromCamp > distanceToItemFromCamp)) ? knownItemLocation : job.ToLocation.Value);
+
+                Vector3 equipmentDestination;
+                if (distanceToDestinationFromCamp > distanceToItemFromCamp)
+                {
+                    equipmentDestination = job.ToLocation.Value;
+                }
+                else
+                {
+                    equipmentDestination = knownItemLocation;
+                }
+
+                // MOD: HideGearMod - a long haul asks for hauling gear; null (the studio's call) without it.
+                List<UWGame.SimSide.Items.ItemType.TaskType> gearTasks = null;
 				UWGame.Mods.HideGearMod.AddHaulGear(ref gearTasks);
-				FindOptionalEquipmentIfNeeded(destination, job, equipWeapon: true, equipFood: true, mountWeapon: false, gearTasks);
+
+				FindOptionalEquipmentIfNeeded(equipmentDestination, job, equipWeapon: true, equipFood: true, mountWeapon: false, gearTasks);
 			}
+
 			if (MapManager.WorldPosToSubtile(entity.Location.Value) != MapManager.WorldPosToSubtile(itemData.PlaySiteLocation))
 			{
-				float permittedDistanceSquaredToDestination = (float)Math.Pow(GameData.Instance.Constants.InteractionDistanceForAgents, 2.0);
+                // move to item
+                float maxDistanceSquared = (float)Math.Pow(GameData.Instance.Constants.InteractionDistanceForAgents, 2.0);
 				AddSubgoal(new GoalMoveToPosition(entity, ownersOfVehicles, itemData, GoalMoveToPosition.VehicleUse.NoVehicle)
 				{
-					PermittedDistanceSquaredToDestination = permittedDistanceSquaredToDestination
+					PermittedDistanceSquaredToDestination = maxDistanceSquared
 				});
 			}
+
 			bool mountAfterPickup = false;
 			if (IsOuterGoal && goalsToNest.Count == 0)
-			{
-				mountAfterPickup = itemData.EntityType.CanBeMounted(entity);
+            {
+				// if we are only hauling a spear or rifle for example, put it in hand:
+                mountAfterPickup = itemData.EntityType.CanBeMounted(entity);
 			}
+
 			bool standUpAfterwards;
 			if (IsNextPickupItemInSameSpot(itemData.PlaySiteLocation))
 			{
-				goalsToNest.Peek().IsStandingBentOverItem = true;
+                // tell the next goal that bending down is unneeded:
+                goalsToNest.Peek().IsStandingBentOverItem = true;
 				standUpAfterwards = false;
 			}
 			else
 			{
 				standUpAfterwards = true;
 			}
+
 			bool bendDown = !IsStandingBentOverItem;
-			if (PickupItemOrUnloadFirst(itemData, mountAfterPickup, bendDown, standUpAfterwards))
+
+            // pick up  
+            if (PickupItemOrUnloadFirst(itemData, mountAfterPickup, bendDown, standUpAfterwards))
 			{
 				if (goalsToNest.Count > 0)
-				{
-					GoalHaul goalHaul = goalsToNest.Dequeue();
+                {
+					// pick up any extra cargo before going to the destination:
+                    GoalHaul goalHaul = goalsToNest.Dequeue();
 					goalHaul.ParentGoal = this;
 					goalHaul.goalsToNest = goalsToNest;
 					AddSubgoal(goalHaul);
 					addedNestedGoals.Add(goalHaul);
 				}
+
 				SetLongDistanceHaulingFlag();
-				AddSubgoal(new GoalDropItem(entity, job.Item.Value, job.RequiredByProcessJob, job.ToLocation, job.ToStorage, isHauledItemDestination: true, job.ID));
+
+
+                // move to destination      
+                AddSubgoal(new GoalDropItem(entity, job.Item.Value, job.RequiredByProcessJob, job.ToLocation, job.ToStorage, isHauledItemDestination: true, job.ID));
 			}
 		}
 		else
 		{
-			if (EntityResultCausesFailedGoal(entityIntelligence.Allegiance.SharedKnowledge.GetKnownData(vehicleID.Value, out var data)))
+            // we are hauling by vehicle
+            if (EntityResultCausesFailedGoal(entityIntelligence.Allegiance.SharedKnowledge.GetKnownData(vehicleID.Value, out var data)))
 			{
 				return;
 			}
-			if (!entity.GetDrivenVehicle(out var vehicle))
+
+            // are we in a different vehicle than the one we are going to use?
+            // or is the vehicle not near the item site?
+            if (!entity.GetDrivenVehicle(out var vehicle))
 			{
 				base.Status = Status.Failed;
 				return;
 			}
+
 			if (vehicle != null && vehicle.EntityID != vehicleID.Value)
 			{
 				AddSubgoal(new GoalExitVehicle(entity, vehicle.EntityID));
 			}
-			if (Common.DistanceOctile(data.PlaySiteLocation, playSiteLocation) > ((VehicleContainerType)data.EntityType.ContainerType).LoadingRadius)
+
+			if (Common.DistanceOctile(data.PlaySiteLocation, knownItemLocation) > ((VehicleContainerType)data.EntityType.ContainerType).LoadingRadius)
 			{
-				AddSubgoal(new GoalMoveToPosition(entity, playSiteLocation, ownersOfVehicles, GoalMoveToPosition.VehicleUse.KeepVehicle)
+				AddSubgoal(new GoalMoveToPosition(entity, knownItemLocation, ownersOfVehicles, GoalMoveToPosition.VehicleUse.KeepVehicle)
 				{
 					UsedVehicle = vehicleID
 				});
 			}
+
 			if (!SourcePileIsHandled)
 			{
-				HandleItemsThatWillBePiledAtSource(SourcePiledItemJobs, itemData);
+                // go through the nested goals/jobs, and set a flag if they have spawned their appropriate goals.
+                HandleItemsThatWillBePiledAtSource(SourcePiledItemJobs, itemData);
 				SourcePiledItemJobs.Add(new Tuple<HaulingJob, IKnownEntityData>(job, itemData));
 			}
+
 			MoveItemsInSourcePile(SourcePiledItemJobs);
-			bool num3 = goalsToNest.Count > 0;
-			if (num3)
+
+            // load        
+            bool hasNestedGoals = goalsToNest.Count > 0;
+			if (hasNestedGoals)
 			{
 				HandleItemsThatWillBePiledAtDestination();
-				GoalHaul goalHaul2 = goalsToNest.Dequeue();
-				goalHaul2.goalsToNest = goalsToNest;
-				goalHaul2.ParentGoal = this;
-				AddSubgoal(goalHaul2);
+
+                // pick up any extra cargo before going to the destination:
+                GoalHaul addedGoal = goalsToNest.Dequeue();
+				addedGoal.goalsToNest = goalsToNest;
+				addedGoal.ParentGoal = this;
+				AddSubgoal(addedGoal);
 			}
-			if (!num3 && (ParentGoal != null || IsOuterGoal))
-			{
-				if (!job.GetToLocation(entity, out var destination) || !destination.HasValue)
+
+			if (!hasNestedGoals // if there are no more nested goals to unfold
+                && (ParentGoal != null // and we are the innermost goal
+                || IsOuterGoal)) //  or if we are the outer goal (when there is only 1 haul goal)
+            {
+                // now travel to the hauling destination 
+                if (!job.GetToLocation(entity, out var destination) || !destination.HasValue)
 				{
 					base.Status = Status.Failed;
 					return;
@@ -349,10 +437,12 @@ internal class GoalHaul : CompositeGoal, ITopLevelGoal
 				});
 				AddSubgoal(new GoalExitVehicle(entity, vehicleID.Value));
 			}
+
 			if (!DestinationPileIsHandled)
 			{
 				DestinationPiledItemJobs.Add(job);
 			}
+
 			MoveItemsInDestinationPile(DestinationPiledItemJobs);
 		}
 	}
@@ -360,13 +450,14 @@ internal class GoalHaul : CompositeGoal, ITopLevelGoal
 	private ExtraCargoResult FindExtraCargo(IKnownEntityData itemData, IKnownEntityData vehicleData)
 	{
 		bool usingAirTransport = false;
-		float num;
+		float capacity;
 		if (vehicleData != null)
 		{
 			entityIntelligence.Allegiance.SharedKnowledge.SetInUseBy(vehicleData.EntityID, base.entity.EntityID);
-			num = ((!vehicleData.ContainsEntity(job.Item.Value)) ? (vehicleData.TotalItemStorageCapacity.Value - vehicleData.TotalStored.Value - itemData.Bulk) : (vehicleData.TotalItemStorageCapacity.Value - vehicleData.TotalStored.Value));
+			capacity = ((!vehicleData.ContainsEntity(job.Item.Value)) ? (vehicleData.TotalItemStorageCapacity.Value - vehicleData.TotalStored.Value - itemData.Bulk) : (vehicleData.TotalItemStorageCapacity.Value - vehicleData.TotalStored.Value));
 			if (((VehicleContainerType)vehicleData.EntityType.ContainerType).Aircraft != null)
 			{
+				// TODO: Add the code from original source and make it work!
 				// The nested vehicle-hauling goals cannot safely route between multiple destinations.
 				// Haul one item per flight until that routing is supported.
 				return ExtraCargoResult.OK;
@@ -374,10 +465,10 @@ internal class GoalHaul : CompositeGoal, ITopLevelGoal
 		}
 		else
 		{
-			num = base.entity.AgentStorage.ItemStorage.TotalCapacity;
+			capacity = base.entity.AgentStorage.ItemStorage.TotalCapacity;
 			if (!base.entity.AgentStorage.ItemStorage.Contains(job.Item.Value))
 			{
-				num -= itemData.Bulk;
+				capacity -= itemData.Bulk;
 			}
 			for (int num2 = base.entity.AgentStorage.ItemStorage.StoredItems.Count - 1; num2 >= 0; num2--)
 			{
@@ -391,18 +482,18 @@ internal class GoalHaul : CompositeGoal, ITopLevelGoal
 					Entity entity = (Entity)data;
 					if (ItemIsCurrentlyHauledByUs(entity))
 					{
-						num -= entity.Bulk;
+						capacity -= entity.Bulk;
 					}
 				}
 			}
 		}
 		Vector3? toLocation = job.ToLocation;
 		EntityID? lastDestinationEntity = job.GetToStorageEntity;
-		while (num > 0f)
+		while (capacity > 0f)
 		{
 			HaulingJob addedJob;
 			IKnownEntityData addedItem;
-			ExtraCargoResult extraCargoResult = FindExtraCargo(base.entity, itemData, toLocation, lastDestinationEntity, num, usingAirTransport, out addedJob, out addedItem);
+			ExtraCargoResult extraCargoResult = FindExtraCargo(base.entity, itemData, toLocation, lastDestinationEntity, capacity, usingAirTransport, out addedJob, out addedItem);
 			if (base.Status == Status.Failed)
 			{
 				return ExtraCargoResult.NoneFound;
@@ -427,7 +518,7 @@ internal class GoalHaul : CompositeGoal, ITopLevelGoal
 			default:
 				return ExtraCargoResult.OK;
 			}
-			num -= addedItem.Bulk;
+			capacity -= addedItem.Bulk;
 		}
 		return ExtraCargoResult.OK;
 	}
