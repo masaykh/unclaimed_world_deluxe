@@ -611,7 +611,14 @@ namespace UWGame.ClientSide.Interface.HUD_Windows
                     }
             }
 
-            base.ShowOnPlayfield(screenPosition.Value.X, screenPosition.Value.Y);
+            // Fixed a bug where the marker would be offset from its world location when moving the
+            // camera.
+            DisplayWindow.Show();
+            SetScreenPosition(screenPosition.Value);
+            WorldPosition = markerWorldPosition;
+
+            // OLD: offset bug
+            ////  base.ShowOnPlayfield(screenPosition.Value.X, screenPosition.Value.Y);
         }
 
         private void UpdatePosition(out IKnownEntityData entityData)
