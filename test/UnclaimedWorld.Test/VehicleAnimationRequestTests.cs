@@ -3,13 +3,17 @@ using System.Runtime.CompilerServices;
 using Microsoft.Xna.Framework;
 using UWGame;
 using UWGame.ClientSide.Renderables;
+using UWGame.Control;
 using UWGame.Control.Replays;
 using UWGame.SimSide;
 using UWGame.SimSide.AI.Goals;
+using UWGame.SimSide.AllGameData;
 using UWGame.SimSide.Entities;
 using UWGame.SimSide.Entities.Containers.Components;
 using UWGame.SimSide.Entities.Locomotors;
 using UWGame.SimSide.Snapshots;
+using UWGame.SimSide.Systems;
+using UWGame.SimSide.Systems.Triggers;
 using UWGame.SimSide.Vehicles;
 
 namespace UnclaimedWorld.Test;
@@ -22,6 +26,7 @@ public sealed class VehicleAnimationRequestTests
     private Entity skimmer = null!;
     private Entity pilot = null!;
     private Sim? oldSim;
+    private Dictionary<string, TriggerType>? previousTriggerTypes;
 
     private sealed class ScalarRenderable : Renderable
     {
@@ -37,6 +42,7 @@ public sealed class VehicleAnimationRequestTests
         var entity = (Entity)RuntimeHelpers.GetUninitializedObject(typeof(Entity));
         entity.Components = new();
         typeof(Entity).GetField("id", AnyInstance)!.SetValue(entity, (EntityID)id);
+        typeof(Entity).GetField("attachedTriggers", AnyInstance)!.SetValue(entity, new List<Trigger>());
         entity.Renderable = (Renderable)RuntimeHelpers.GetUninitializedObject(typeof(Renderable));
         entity.Renderable.AnimConditions = new AnimConditions();
         LookUp<Entity, EntityID>.Add(entity.EntityID, entity);
@@ -48,9 +54,35 @@ public sealed class VehicleAnimationRequestTests
     {
         Entity.CreateLookupCollection();
         LookUpGoals.Create();
+        Trigger.CreateLookupCollection();
+        Trigger.CreateSleepyLookupCollection();
         oldSim = The.Sim;
         The.Sim = (Sim)RuntimeHelpers.GetUninitializedObject(typeof(Sim));
         typeof(Sim).GetField("gameplayRandomGenerator", AnyInstance)!.SetValue(The.Sim, new RandomGenerator(1, RandomGenerator.GeneratorType.Sim));
+        var controller = (Controller)RuntimeHelpers.GetUninitializedObject(typeof(Controller));
+        typeof(Controller).GetField("recorder", AnyInstance)!.SetValue(controller, new Recorder(controller));
+        typeof(Controller).GetField("replayer", AnyInstance)!.SetValue(controller, new Replayer(null!, controller, null!));
+        typeof(GameScreen).GetProperty("Controller")!.SetValue(The.Sim, controller);
+        The.Sim.TriggerSystem = new TriggerSystem();
+
+        previousTriggerTypes = new Dictionary<string, TriggerType>(GameData.Instance.AllTriggerTypes);
+        var previousMode = Sim.CurrentSerializeMode;
+        var previousScenario = Locale.CurrentScenario;
+        try
+        {
+            Sim.CurrentSerializeMode = Sim.SerializeMode.NoSerialize;
+            var loader = new BaseDataLoader();
+            loader.QueueInitGameData(null!);
+            // Run the game's trigger-table stage without loading unrelated game data.
+            typeof(DataLoader).GetField("queueState", AnyInstance)!.SetValue(loader, DataLoaderQueueState.TriggerTypes);
+            loader.QueueInitGameData(null!);
+        }
+        finally
+        {
+            Sim.CurrentSerializeMode = previousMode;
+            Locale.CurrentScenario = previousScenario;
+        }
+
         skimmer = NewEntity(9501);
         typeof(Entity).GetProperty("EntityType")!.SetValue(skimmer,
             new EntityType("entity:skimmer")
@@ -62,6 +94,8 @@ public sealed class VehicleAnimationRequestTests
         typeof(GameObject).GetField("location", AnyInstance)!.SetValue(skimmer, (Vector3?)new Vector3(100f, 100f, 0f));
         var vehicle = (VehicleContainer)RuntimeHelpers.GetUninitializedObject(typeof(VehicleContainer));
         vehicle.Aircraft = new Aircraft();
+        vehicle.Passengers = new List<Entity>();
+        vehicle.PassengerItinerary = new List<Passenger>();
         skimmer.Contains = vehicle;
         pilot = NewEntity(9502);
         typeof(Entity).GetField("containedBy", AnyInstance)!.SetValue(pilot, (EntityID?)skimmer.EntityID);
@@ -71,9 +105,28 @@ public sealed class VehicleAnimationRequestTests
     [TestCleanup]
     public void Cleanup()
     {
-        skimmer.RemoveIDEntry();
-        pilot.RemoveIDEntry();
+        if (pilot != null)
+        {
+            var triggers = (List<Trigger>)typeof(Entity).GetField("attachedTriggers", AnyInstance)!.GetValue(pilot)!;
+            foreach (var trigger in triggers.ToArray())
+                trigger.Destroy();
+            pilot.RemoveIDEntry();
+        }
+        skimmer?.RemoveIDEntry();
+        if (The.Sim?.TriggerSystem != null)
+        {
+            var updaters = (SortedList<TriggerPriority, SleepyUpdater<Trigger>>)typeof(TriggerSystem)
+                .GetField("allTriggers", AnyInstance)!.GetValue(The.Sim.TriggerSystem)!;
+            foreach (var updater in updaters.Values)
+                updater.RemoveIDEntry();
+        }
         The.Sim = oldSim!;
+        if (previousTriggerTypes != null)
+        {
+            GameData.Instance.AllTriggerTypes.Clear();
+            foreach (var entry in previousTriggerTypes)
+                GameData.Instance.AllTriggerTypes.Add(entry.Key, entry.Value);
+        }
     }
 
     private static GameTime Seconds(double seconds) => new(TimeSpan.Zero, TimeSpan.FromSeconds(seconds));
@@ -90,6 +143,14 @@ public sealed class VehicleAnimationRequestTests
     public void TakeoffRequestsAnimationsOnVehicleAndWaitsOnPilot()
     {
         var goal = StartTakeoff();
+        var triggers = (List<Trigger>)typeof(Entity).GetField("attachedTriggers", AnyInstance)!.GetValue(pilot)!;
+        Assert.AreEqual(1, triggers.Count);
+        Assert.AreSame(GameData.Instance.AllTriggerTypes["drivenVehicle"], triggers[0].TriggerType);
+        Assert.IsTrue(triggers[0].TriggerType.IsDrivenVehicle);
+        Assert.AreSame(triggers[0], LookUp<Trigger, TriggerID>.FindByID(triggers[0].ID));
+        var updater = LookUpSleepyUpdater<Trigger>.FindByID(triggers[0].SleepyUpdater);
+        Assert.IsNotNull(updater);
+        Assert.AreSame(triggers[0], updater.GetItem(trigger => trigger == triggers[0]));
         Assert.AreEqual(4, skimmer.Renderable.ParallelAnimationConditions.Count);
         Assert.AreEqual(0, pilot.Renderable.ParallelAnimationConditions.Count);
         var wait = (GoalWait)goal.Subgoals.Peek();
