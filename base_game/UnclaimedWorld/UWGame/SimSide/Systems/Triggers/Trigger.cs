@@ -183,7 +183,20 @@ public class Trigger : ISleepingUpdatable, IHasExposedProperties, ISnapshot, ILo
 		}
 		foreach (Pair<Entity, Vector2> item in entitiesInRangeOfCurrentTrigger)
 		{
-			if (item.First != Parent && item.First.EntityType.IntelligenceType.HasInterestInTriggers.ContainsKey(TriggerType) && item.First.Intelligence.IsReadyToHandleTrigger(this) && (Parent == null || TriggerType.CanTriggerWhenUndetected || item.First.Intelligence.GetKnownData(Parent.EntityID, out var _) == EntityResult.SeenDirectly))
+			// BASE: the pilot is contained by the aircraft, so check visibility of the aircraft
+			// rather than requiring the studio's disabled driven-vehicle interest on people.
+			if (TriggerType.IsDrivenVehicle && Parent != null && Parent.GetDrivenVehicle(out Entity vehicle)
+				&& vehicle?.Vehicle?.Aircraft != null)
+			{
+				if (item.First != Parent && item.First.PersonEntity != null && item.First.Intelligence != null
+					&& Parent.Intelligence != null && item.First.Intelligence.Allegiance == Parent.Intelligence.Allegiance
+					&& item.First.Intelligence.IsReadyToHandleTrigger(this)
+					&& item.First.Intelligence.GetKnownData(vehicle.EntityID, out var _) == EntityResult.SeenDirectly)
+				{
+					FireTrigger(item.First, out wasDestroyed);
+				}
+			}
+			else if (item.First != Parent && item.First.EntityType.IntelligenceType.HasInterestInTriggers.ContainsKey(TriggerType) && item.First.Intelligence.IsReadyToHandleTrigger(this) && (Parent == null || TriggerType.CanTriggerWhenUndetected || item.First.Intelligence.GetKnownData(Parent.EntityID, out var _) == EntityResult.SeenDirectly))
 			{
 				FireTrigger(item.First, out wasDestroyed);
 			}
@@ -270,6 +283,12 @@ public class Trigger : ISleepingUpdatable, IHasExposedProperties, ISnapshot, ILo
 
 	private void SendMessages(Entity entity)
 	{
+		// BASE: the legacy passenger goal listens for this message, not generic interest.
+		if (TriggerType.IsDrivenVehicle && Parent != null && Parent.GetDrivenVehicle(out Entity vehicle))
+		{
+			entity.SendMessage(new Message(Parent, Message.MessageTypes.DrivenVehicleIsNear, this));
+			return;
+		}
 		bool flag = false;
 		if (TriggerType.IsPrey)
 		{

@@ -258,8 +258,8 @@ namespace UWGame.SimSide.AI.Goals
                 parentGoal.AddSubgoal(new GoalWaitAsPassenger(entity));
                 parentGoal.AddSubgoal(new GoalExitVehicle(entity, vehicle.EntityID));
 
-                // delete the rest of the path now. we are going some other route.
-                parentGoal.Path.Clear();
+                // BASE: GoalFollowPath discards the raw path after converting it to waypoints.
+                parentGoal.Path?.Clear();
                 parentGoal.WaypointPath.Clear();
 
                 // instead, request a new path from where we get out to the destination:

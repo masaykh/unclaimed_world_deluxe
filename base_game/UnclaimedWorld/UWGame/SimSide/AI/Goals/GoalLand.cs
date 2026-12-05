@@ -21,11 +21,12 @@ namespace UWGame.SimSide.AI.Goals
         private VehicleContainer vehicleComponent;
 
         private Vector3 destinationPoint;
+        private Point? passengerDestination;
 
-        public GoalLand(Entity owner)
+        public GoalLand(Entity owner, Point? passengerDestination = null)
             : base(owner)
         {
-
+            this.passengerDestination = passengerDestination;
         }
 
         /// <summary>
@@ -36,7 +37,7 @@ namespace UWGame.SimSide.AI.Goals
         {
             base.DoVersion(sn); // each class in the class hierarchy snapshots and maintains their own version.
 
-            version = sn.DoVersion(Snapshotter.Version.VehicleSnapshotReferences); // increase this number and make sure to add repair code in DoSnapshot to bring older versions up to this new version!
+            version = sn.DoVersion(Snapshotter.Version.AircraftPassengerDropoff);
             return version;
         }
 
@@ -46,7 +47,7 @@ namespace UWGame.SimSide.AI.Goals
         {
             base.DoSnapshot(sn);
 
-            // FIX: as in GoalTakeoff.DoSnapshot - queued behind the takeoff and the flight, this goal
+            // BASE: as in GoalTakeoff.DoSnapshot - queued behind the takeoff and the flight, this goal
             // has no Aircraft until Activate, and saving it threw NullReferenceException (Lars's
             // flight audit, 2026-11-17). Not started, it saves Invalid, which loads as no aircraft.
             if (sn.mode != Snapshotter.Mode.Load)
@@ -56,6 +57,12 @@ namespace UWGame.SimSide.AI.Goals
 
             aircraftID = sn.DoEntityID(aircraftID);
             this.destinationPoint = sn.DoVector3(destinationPoint);
+            if (version >= Snapshotter.Version.AircraftPassengerDropoff)
+            {
+                bool hasPassengerDestination = sn.DoBool(passengerDestination.HasValue);
+                Point destination = sn.DoPoint(passengerDestination ?? Point.Zero);
+                passengerDestination = hasPassengerDestination ? destination : null;
+            }
 
             sn.Ignore(Aircraft);
             sn.Ignore(vehicleComponent);
@@ -86,12 +93,26 @@ namespace UWGame.SimSide.AI.Goals
             }
             vehicleComponent = Aircraft.Vehicle;
 
-            // FIX: only a finished takeoff or landing zeroes the climb speed. After a task cancelled
+            // NEW (issue #33): one last look at the reserved spot before coming down on it. If it
+            // went bad after GoalFlyToPosition's last check, fail while still in the air: GoalThink
+            // chooses again, and an idle pilot flies home (GoalTakeFive.TryFlyHome). A landing with
+            // no reservation here - a put-down where nothing better was found - goes ahead.
+            if (StoppingSpot.TryGetReserved(entity, Aircraft, out Vector3 heldSpot)
+                && Aircraft.MapPosition.HasValue && MapManager.WorldPosToTile(heldSpot) == Aircraft.MapPosition.Value
+                && !StoppingSpot.IsSuitable(entity, Aircraft, heldSpot))
+            {
+                StoppingSpot.Release(entity, Aircraft);
+                StoppingSpot.SayNoSpot(entity);
+                Status = Goals.Status.Failed;
+                return;
+            }
+
+            // BASE: only a finished takeoff or landing zeroes the climb speed. After a task cancelled
             // during the climb this landing began at the takeoff's upward speed, with
             // MaxVerticalAcceleration (30 px/s per second) to turn it round - the skimmer kept climbing for a
             // while after it was told to come down (Lars's flight audit, 2026-11-17). Start from a
             // standstill instead. A speed, not a position: the skimmer stops climbing, it does not jump.
-            vehicleComponent.Aircraft.VerticalSpeed = 0f;
+            Aircraft.Locomotor.VTOLLocomotor.VerticalSpeed = 0f;
 
             Status = Status.Active;
             destinationPoint = new Vector3(MapManager.tileSize * (0.5f + entity.MapPosition.Value.X),
@@ -123,16 +144,16 @@ namespace UWGame.SimSide.AI.Goals
                 if (Status == Goals.Status.Active)
                 {*/
 
-            float desiredMoveSpeed = -((VehicleContainerType)Aircraft.EntityType.ContainerType).Aircraft.MaxVerticalMoveSpeed;
+            float desiredMoveSpeed = -Aircraft.EntityType.LocomotorType.VTOLLocomotorType.MaxVerticalMoveSpeed;
 
             if (GoalTakeoff.UpdateAircraftUpDown(desiredMoveSpeed, elapsed, entity, Aircraft, vehicleComponent, destinationPoint))
             {
                 Aircraft.Locomotor.MoveSpeed = 0f;
                 //  Aircraft.Renderable.RenderAsModel.RotationSpeed = 0f;
-                vehicleComponent.Aircraft.VerticalSpeed = 0f;
+                Aircraft.Locomotor.VTOLLocomotor.VerticalSpeed = 0f;
 
-                // put us on the ground:
-                entity.Location = new Vector3(entity.PlaySiteLocation.X, entity.PlaySiteLocation.Y, 0f);
+                // Put the aircraft on the ground; the pilot is contained by it.
+                Aircraft.Location = new Vector3(Aircraft.PlaySiteLocation.X, Aircraft.PlaySiteLocation.Y, 0f);
 
                 // stop engines. don't wait for them to stop before getting out...
                 Aircraft.Renderable.RenderAsModel.AnimatedModel.ModelAnimator.ShowMesh("propeller_left", true);
@@ -140,6 +161,18 @@ namespace UWGame.SimSide.AI.Goals
 
                 Aircraft.Renderable.StartAdditionalAnimation("propeller_right_stop", Playback.Forwards, StartingPoint.FromBeginning, BlendMode.Normal); //TODO DECOUPLE
                 Aircraft.Renderable.StartAdditionalAnimation("propeller_left_stop", Playback.Forwards, StartingPoint.FromBeginning, BlendMode.Normal); //TODO DECOUPLE
+
+                // BASE: complete passenger rides only after landing at their requested destination.
+                for (int i = vehicleComponent.PassengerItinerary.Count - 1; i >= 0; i--)
+                {
+                    Passenger passenger = vehicleComponent.PassengerItinerary[i];
+                    Point dropoffTile = passengerDestination ?? Aircraft.MapPosition.Value;
+                    if (passenger != null && passenger.Entity != null && vehicleComponent.Passengers.Contains(passenger.Entity)
+                        && MapManager.WorldPosToTile(passenger.Destination) == dropoffTile)
+                    {
+                        vehicleComponent.TellPassengerToGetOff(entity, passenger);
+                    }
+                }
 
                 Status = Status.Completed;
             }

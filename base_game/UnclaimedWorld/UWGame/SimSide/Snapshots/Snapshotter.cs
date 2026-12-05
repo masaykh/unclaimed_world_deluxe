@@ -69,7 +69,22 @@ public class Snapshotter
 		/// </summary>
 		ScoutingSweep = 5u,
 		VehicleSnapshotReferences = 6u,
-		VehicleSeatState = 7u
+		VehicleSeatState = 7u,
+		/// <summary>GoalWait and Renderable snapshots include their separate parallel animation condition lists.</summary>
+		ParallelAnimationConditions = 8u,
+		VehicleAnimationRequests = 9u,
+		GoalWaitAnimationTarget = 10u,
+		/// <summary>
+		/// SharedKnowledge gained StopLocks - the spot each vehicle has reserved to land or park on
+		/// (StoppingSpot, issue #33) - and GoalFlyToPosition the purpose it re-checks its spot for and
+		/// the time to the next check. An older SharedKnowledge has no locks; a vehicle already on
+		/// its way takes its lock again at its next re-check. An older GoalFlyToPosition has no
+		/// purpose, and flies to its tile as the studio's did, without re-checking.
+		/// </summary>
+		StoppingSpots = 11u,
+		VTOLLocomotor = 12u,
+		AircraftPassengerRoutes = 13u,
+		AircraftPassengerDropoff = 14u
 	}
 
 	public struct TypeInformation
@@ -194,7 +209,7 @@ public class Snapshotter
 			snapshotHeader.LoadPostProcess(this);
 			The.Sim.LoadPostProcess(this);
 			The.Sim.StartGameParams = snapshotHeader.StartGameParams;
-			// PORT FIX. A scenario's lasting smoke, fog and haze are client-only and not in the
+			// BASE: A scenario's lasting smoke, fog and haze are client-only and not in the
 			// save, and its start actions only ever ran for a new game - so every load, and the
 			// reload after every in-game SAVE, lost them (Twinkler Island's sulphur lake). Here
 			// both the main-menu load and the in-game one pass, with the new client up and the

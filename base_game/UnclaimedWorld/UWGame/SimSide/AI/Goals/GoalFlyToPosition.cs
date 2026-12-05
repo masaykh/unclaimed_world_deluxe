@@ -53,6 +53,25 @@ namespace UWGame.SimSide.AI.Goals
         }
 
         /// <summary>
+        /// NEW (issue #33): a flight to a spot StoppingSpot.Find chose and reserved. On the way the
+        /// spot is looked at again (Lars: "check the lz regularly, and more often as the distance
+        /// closes. Abort if it is no longer suitable"); when it no longer is, Find chooses another
+        /// for the same purpose near the same place. Without a purpose - the plain constructor, and
+        /// every flight in an older save - nothing is re-checked, as in the studio's game.
+        /// </summary>
+        public GoalFlyToPosition(Entity owner, Point destination, StopPurpose purpose, Point near)
+            : base(owner)
+        {
+            Destination = destination;
+            stopPurpose = purpose;
+            stopNear = near;
+        }
+
+        private StopPurpose? stopPurpose;
+        private Point stopNear;
+        private float secondsToRecheck;
+
+        /// <summary>
         /// when changes are made to the fields that should be snapshotted, such as type changes, addition or removal of fields, increase this version number!
         /// </summary>
         Snapshotter.Version version = Snapshotter.Version.Original;
@@ -60,7 +79,7 @@ namespace UWGame.SimSide.AI.Goals
         {
             base.DoVersion(sn); // each class in the class hierarchy snapshots and maintains their own version.
 
-            version = sn.DoVersion(Snapshotter.Version.VehicleSnapshotReferences); // increase this number and make sure to add repair code in DoSnapshot to bring older versions up to this new version!
+            version = sn.DoVersion(Snapshotter.Version.StoppingSpots); // increase this number and make sure to add repair code in DoSnapshot to bring older versions up to this new version!
             return version;
         }
 
@@ -71,7 +90,7 @@ namespace UWGame.SimSide.AI.Goals
             base.DoSnapshot(sn);
 
             this.isAtTarget = sn.DoBool(isAtTarget);
-            // FIX: as in GoalTakeoff.DoSnapshot - queued behind the takeoff, this goal has no Aircraft
+            // BASE: as in GoalTakeoff.DoSnapshot - queued behind the takeoff, this goal has no Aircraft
             // until Activate, and saving it threw NullReferenceException (Lars's flight audit,
             // 2026-11-17). Not started, it saves Invalid, which loads as no aircraft.
             if (sn.mode != Snapshotter.Mode.Load)
@@ -83,6 +102,14 @@ namespace UWGame.SimSide.AI.Goals
             this.hasLoweredLandingGear = sn.DoBool(hasLoweredLandingGear);
             this.destination = sn.DoPoint(destination);
             this.destinationPoint = sn.DoVector2(destinationPoint);
+            if (version >= Snapshotter.Version.StoppingSpots)
+            {
+                bool hasPurpose = sn.DoBool(stopPurpose.HasValue);
+                StopPurpose purpose = sn.DoEnum(stopPurpose ?? StopPurpose.Travel);
+                stopPurpose = hasPurpose ? purpose : null;
+                stopNear = sn.DoPoint(stopNear);
+                secondsToRecheck = sn.DoFloat(secondsToRecheck);
+            }
 
             sn.Ignore(Aircraft);
             sn.Ignore(vehicleComponent);
@@ -158,25 +185,25 @@ namespace UWGame.SimSide.AI.Goals
             if (!isAtTarget)
             {
 
-                // This code causes the tank to change its speed gradually while it 
+                // This code causes the aircraft to change its speed gradually while it 
                 // moves toward the waypoint previousMoveSpeed tracks how fast the 
-                // tank was going, desiredMoveSpeed finds how fast the tank want to 
-                // go and Math.Clamp keeps the tank from accelerating or decelerating 
+                // aircraft was going, desiredMoveSpeed finds how fast the aircraft want to 
+                // go and Math.Clamp keeps the aircraft from accelerating or decelerating 
                 // too fast.
                 float previousMoveSpeed = Aircraft.Locomotor.MoveSpeed;
 
                 float desiredMoveSpeed = 0f;
 
                 float headingDifference = 0f;
-                if (vehicleComponent.Aircraft.SteeringType == SteeringType.HardTurn)
+                if (Aircraft.Locomotor.VTOLLocomotor.SteeringType == SteeringType.HardTurn)
                 {
                     desiredMoveSpeed = FindMaxMoveSpeedForHardTurn(destinationPoint, elapsedTime, out headingDifference);
                 }
-                else if (vehicleComponent.Aircraft.SteeringType == SteeringType.Pivot)
+                else if (Aircraft.Locomotor.VTOLLocomotor.SteeringType == SteeringType.Pivot)
                 {
                     desiredMoveSpeed = FindPivotSpeed(elapsedTime);
                 }
-                else if (vehicleComponent.Aircraft.SteeringType == SteeringType.SlowTurn)
+                else if (Aircraft.Locomotor.VTOLLocomotor.SteeringType == SteeringType.SlowTurn)
                 {
                     desiredMoveSpeed = FindSlowCircleSpeed(elapsedTime, out headingDifference);
                 }
@@ -225,6 +252,11 @@ namespace UWGame.SimSide.AI.Goals
                 { // lower landing gear
                     hasLoweredLandingGear = true;
                     Aircraft.Renderable.StartAdditionalAnimation("raiselandinggear", Playback.Backwards, StartingPoint.Current, BlendMode.Normal);
+                }
+
+                if (stopPurpose.HasValue && !RecheckSpot(elapsedTime, (float)distToTarget))
+                {
+                    return;
                 }
 
                 float distanceSquaredToTarget = Vector2.DistanceSquared(new Vector2(Aircraft.PlaySiteLocation.X, Aircraft.PlaySiteLocation.Y), destinationPoint);
@@ -278,6 +310,45 @@ namespace UWGame.SimSide.AI.Goals
              return Status;*/
         }
 
+        /// <summary>
+        /// NEW (issue #33): every StoppingSpot.RecheckInterval seconds of game time, whether the
+        /// spot is still fit to land on. False when the flight is given up: the spot went bad and
+        /// there is no other, so the goal fails and GoalThink chooses again - an airborne pilot with
+        /// nothing to do then flies home (GoalTakeFive.TryFlyHome).
+        /// OPEN (issue #33, question 3): fail, or hover and keep looking for a while.
+        /// </summary>
+        private bool RecheckSpot(float elapsedTime, float distToTarget)
+        {
+            secondsToRecheck -= elapsedTime;
+            if (secondsToRecheck > 0f)
+            {
+                return true;
+            }
+            secondsToRecheck = StoppingSpot.RecheckInterval(distToTarget);
+
+            Vector3 spot = MapManager.TileToWorldPos(destination);
+            if (!StoppingSpot.TryGetReserved(entity, Aircraft, out Vector3 held) || MapManager.WorldPosToTile(held) != destination)
+            {
+                // An older save, or a lock dropped while nobody sat in the aircraft: take it again.
+                StoppingSpot.Reserve(entity, Aircraft, spot);
+            }
+            if (StoppingSpot.IsSuitable(entity, Aircraft, spot))
+            {
+                return true;
+            }
+
+            StoppingSpot.Release(entity, Aircraft);
+            if (StoppingSpot.Find(entity, Aircraft, stopNear, stopPurpose.Value, out Vector3 other))
+            {
+                Destination = MapManager.WorldPosToTile(other);
+                return true;
+            }
+            // Nothing else suitable: fail, and GoalThink chooses again (Lars: "Yes, fail the goal").
+            StoppingSpot.SayNoSpot(entity);
+            Status = Status.Failed;
+            return false;
+        }
+
         private void SetPitch(float previousMoveSpeed, float elapsedTime)
         {
             VehicleContainerType vehicleContainerType = (VehicleContainerType)Aircraft.EntityType.ContainerType;
@@ -286,9 +357,9 @@ namespace UWGame.SimSide.AI.Goals
 
             // add accel to overcome drag: 
             // oscillates...
-            // float speedToCompensateForDrag = 0.5f * Aircraft.Locomotor.MoveSpeed / Aircraft.EntityType.VehicleType.Aircraft.MaxAirSpeed; 
+            // float speedToCompensateForDrag = 0.5f * Aircraft.Locomotor.MoveSpeed / Aircraft.TravelLocomotor.NormalSpeed; 
 
-            float rotateToCompensateForDrag = 0.5f * Aircraft.Locomotor.MoveSpeed / vehicleContainerType.Aircraft.MaxAirSpeed;
+            float rotateToCompensateForDrag = 0.5f * Aircraft.Locomotor.MoveSpeed / Aircraft.TravelLocomotor.NormalSpeed;
 
             float acceleration = deltaSpeed / elapsedTime; //(deltaSpeed + speedToCompensateForDrag) / elapsedTime;
 
@@ -327,15 +398,13 @@ namespace UWGame.SimSide.AI.Goals
 
         private void SetFansAngle(float previousMoveSpeed, float headingDifference, float elapsedTime)
         {
-            VehicleContainerType vehicleContainerType = (VehicleContainerType)Aircraft.EntityType.ContainerType;
-
             float deltaSpeed = Aircraft.Locomotor.MoveSpeed - previousMoveSpeed;
 
 
             // add accel to overcome drag: - oscillates violently 
-            //float speedToCompensateForDrag = 0.5f * Aircraft.Locomotor.MoveSpeed / Aircraft.EntityType.VehicleType.Aircraft.MaxAirSpeed; // 0.2f; // (float)Math.Pow(((double)Aircraft.Locomotor.MoveSpeed), 2.0) / 1000f;
+            //float speedToCompensateForDrag = 0.5f * Aircraft.Locomotor.MoveSpeed / Aircraft.TravelLocomotor.NormalSpeed; // 0.2f; // (float)Math.Pow(((double)Aircraft.Locomotor.MoveSpeed), 2.0) / 1000f;
 
-            float rotateToCompensateForDrag = 0.5f * Aircraft.Locomotor.MoveSpeed / vehicleContainerType.Aircraft.MaxAirSpeed;
+            float rotateToCompensateForDrag = 0.5f * Aircraft.Locomotor.MoveSpeed / Aircraft.TravelLocomotor.NormalSpeed;
 
 
             //float acceleration = (deltaSpeed + speedToCompensateForDrag) / elapsedTime;            
@@ -479,17 +548,17 @@ namespace UWGame.SimSide.AI.Goals
                 if (IsWaypointWithinTurningRadiusAtMaxSpeed(destinationPoint))
                 {
                     // make a long curve to the destination:
-                    vehicleComponent.Aircraft.SteeringType = SteeringType.SlowTurn;
+                    Aircraft.Locomotor.VTOLLocomotor.SteeringType = SteeringType.SlowTurn;
                 }
                 else
                 {   // make a hard turn, slowing down to get there:
-                    vehicleComponent.Aircraft.SteeringType = SteeringType.HardTurn;
+                    Aircraft.Locomotor.VTOLLocomotor.SteeringType = SteeringType.HardTurn;
                 }
 
             }
             else
             {   // pivot in place, then move straight:
-                vehicleComponent.Aircraft.SteeringType = SteeringType.Pivot;
+                Aircraft.Locomotor.VTOLLocomotor.SteeringType = SteeringType.Pivot;
             }
 
         }
@@ -517,9 +586,7 @@ namespace UWGame.SimSide.AI.Goals
 
             if (Math.Abs(headingDifference) < 0.2f)
             {
-                VehicleContainerType vehicleContainerType = (VehicleContainerType)Aircraft.EntityType.ContainerType;
-
-                return vehicleContainerType.Aircraft.MaxAirSpeed; // start...
+                return Aircraft.TravelLocomotor.NormalSpeed; // start...
             }
             else
             {
@@ -536,9 +603,7 @@ namespace UWGame.SimSide.AI.Goals
         private float FindMaxMoveSpeedForHardTurn(Vector2 waypoint, float elapsedTime, out float headingDifference)
         {
             //float r = FindRadius(waypoint);
-            VehicleContainerType vehicleContainerType = (VehicleContainerType)Aircraft.EntityType.ContainerType;
-
-            float finalSpeed = vehicleContainerType.Aircraft.MaxAirSpeed;
+            float finalSpeed = Aircraft.TravelLocomotor.NormalSpeed;
 
             // If closestDistance is less than turningRadius, then the waypoint is 
             // inside one of the 2 circles the Tank cannot turn into when moving at 
@@ -587,14 +652,11 @@ namespace UWGame.SimSide.AI.Goals
 
         private bool IsWaypointWithinTurningRadiusAtMaxSpeed(Vector2 waypoint)
         {
-            VehicleContainerType vehicleContainerType = (VehicleContainerType)Aircraft.EntityType.ContainerType;
-
-            float finalSpeed = vehicleContainerType.Aircraft.MaxAirSpeed;
             // Given a velocity v (Tank.MaxMoveSpeed) and an angular velocity 
             // w(Tank.MaxAngularVelocity), the smallest turning radius 
             // r(turningRadius) ofthe tank is the velocity divided by the turning
             // speed: r = v/w 
-            float turningRadius = vehicleContainerType.Aircraft.MaxAirSpeed / Aircraft.EntityType.LocomotorType.MaxAngularSpeed;
+            float turningRadius = Aircraft.TravelLocomotor.NormalSpeed / Aircraft.EntityType.LocomotorType.MaxAngularSpeed;
 
             // This code figures out if the tank can move to its waypoint from its 
             // current location based on its turning circle(turningRadius) when its 
@@ -627,14 +689,12 @@ namespace UWGame.SimSide.AI.Goals
 
         private float FindSlowCircleSpeed(float elapsedTime, out float headingDifference)
         {
-            VehicleContainerType vehicleContainerType = (VehicleContainerType)Aircraft.EntityType.ContainerType;
-
             // if we are overshooting the target, drop this and make a hard turn:
             if (!IsWaypointWithinTurningRadiusAtMaxSpeed(destinationPoint))
             {
                 headingDifference = 0f;
-                vehicleComponent.Aircraft.SteeringType = SteeringType.HardTurn;
-                return vehicleContainerType.Aircraft.MaxAirSpeed;
+                Aircraft.Locomotor.VTOLLocomotor.SteeringType = SteeringType.HardTurn;
+                return Aircraft.TravelLocomotor.NormalSpeed;
             }
 
             float circleRadius = FindSlowCircleRadius(destinationPoint);
@@ -642,7 +702,7 @@ namespace UWGame.SimSide.AI.Goals
             // Now we use the radius from above to and Tank.MaxAngularVelocity 
             // to find out how fast we can move towards the waypoint by taking 
             // r = v/w and turning it into v = r*w
-            float angularSpeed = vehicleContainerType.Aircraft.MaxAirSpeed / circleRadius;
+            float angularSpeed = Aircraft.TravelLocomotor.NormalSpeed / circleRadius;
 
             float facingDirection;
 
@@ -662,14 +722,14 @@ namespace UWGame.SimSide.AI.Goals
 
 
 
-            return vehicleContainerType.Aircraft.MaxAirSpeed; // move at full speed
+            return Aircraft.TravelLocomotor.NormalSpeed; // move at full speed
         }
 
         private void SetRoll(float headingDifference, float elapsedTime)
         {
             VehicleContainerType vehicleContainerType = (VehicleContainerType)Aircraft.EntityType.ContainerType;
 
-            float desiredRoll = 5f * (Aircraft.Locomotor.MoveSpeed / vehicleContainerType.Aircraft.MaxAirSpeed) * headingDifference; // Math.Sign(headingDifference);
+            float desiredRoll = 5f * (Aircraft.Locomotor.MoveSpeed / Aircraft.TravelLocomotor.NormalSpeed) * headingDifference; // Math.Sign(headingDifference);
             float rollDifference = desiredRoll - vehicleComponent.Roll;
 
             if (!Common.IsEqual(rollDifference, 0f))

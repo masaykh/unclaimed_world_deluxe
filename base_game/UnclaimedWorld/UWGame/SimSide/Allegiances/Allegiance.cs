@@ -33,7 +33,13 @@ namespace UWGame.SimSide.Allegiances;
 [DebuggerDisplay("{KeyName}")]
 public class Allegiance : IHasExposedProperties, ICanIterateEntities, ILookUp<ICanIterateEntities, CanIterateEntitiesID>, ILookUp<Allegiance, AllegianceID>, ISnapshot, IHasEntityGroup, ILookUp<IHasEntityGroup, HasEntityGroupID>, ICommunicates
 {
-	public Color DebugColor;
+    // OPEN (issue #33): below this AllegianceRelation.Relation two sides are at war, and neither
+    // sees the other's reservations. The studio's data uses 0 for hostile, 0.5 for neutral and 1
+    // for friendly ("0 war/hate, 1: alliance?" in AllegianceRelation), so neutral sides share.
+    // Two sides with no relation at all share too.
+    public const float HostileRelationBelow = 0.25f;
+
+    public Color DebugColor;
 
 	private Site site;
 
@@ -232,7 +238,27 @@ public class Allegiance : IHasExposedProperties, ICanIterateEntities, ILookUp<IC
 		exposedPropertyValueFunctions.Add("securityRating", GetSecurityRating);
 	}
 
-	public void UpdatePlaySite(GameTime gameTime)
+    /// <summary>
+    /// Two sides at war, by AllegianceRelation.Relation - null when they have none. Pure, for the
+    /// tests; IsHostile looks the relation up.
+    /// </summary>
+    public static bool IsHostileRelation(float? relation)
+    {
+        return relation.HasValue && relation.Value < HostileRelationBelow;
+    }
+
+    /// <summary>Whether <paramref name="other"/>'s reservations are hidden from <paramref name="own"/>.</summary>
+    public static bool IsHostile(Allegiance own, Allegiance other)
+    {
+        if (own == null || other == null || own == other)
+        {
+            return false;
+        }
+        AllegianceRelation relation = The.Sim?.World?.GetRelationBetweenAllegianceIDs(own.ID, other.ID);
+        return IsHostileRelation(relation?.Relation);
+    }
+
+    public void UpdatePlaySite(GameTime gameTime)
 	{
 		if (AllegianceType == AllegianceType.Player && Statistics != null)
 		{

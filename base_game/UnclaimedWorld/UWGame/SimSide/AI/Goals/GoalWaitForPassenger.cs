@@ -68,8 +68,17 @@ namespace UWGame.SimSide.AI.Goals
         {
             Status = Status.Active;
 
-            passenger.SendMessage(new Message(entity, Message.MessageTypes.HopOnBoard, null));
+            // BASE: a passenger can board while this wait is queued behind takeoff animation setup.
+            Entity vehicle;
+            if (entity.GetDrivenVehicle(out vehicle) && vehicle != null
+                && vehicle.Vehicle.Passengers.Contains(passenger))
+            {
+                SetNoLongerWaiting(vehicle.Vehicle);
+                Status = Status.Completed;
+                return;
+            }
 
+            passenger.SendMessage(new Message(entity, Message.MessageTypes.HopOnBoard, null));
         }
         public override bool IsSame(Jobs.Job job)
         {
@@ -147,6 +156,10 @@ namespace UWGame.SimSide.AI.Goals
             switch (message.MessageType)
             {
                 case Message.MessageTypes.OKImOn:
+                    if (message.Sender != passenger)
+                    {
+                        return false;
+                    }
 
                     Entity vehicle;
                     if (!entity.GetDrivenVehicle(out vehicle)

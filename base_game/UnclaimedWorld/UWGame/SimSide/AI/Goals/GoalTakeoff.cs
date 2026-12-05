@@ -9,6 +9,7 @@ using UWGame.ClientSide.Renderables;
 using UWGame.SimSide.Snapshots;
 using UWGame.SimSide.Entities.Containers;
 using UWGame.SimSide.Entities.Containers.Components;//TODO DECOUPLE
+using UWGame.SimSide.Systems.Triggers;
 namespace UWGame.SimSide.AI.Goals
 {
     public class GoalTakeoff : CompositeGoal
@@ -30,6 +31,7 @@ namespace UWGame.SimSide.AI.Goals
           }
           private Point destination;*/
         private Vector3 destinationPoint;
+        private Point? plannedDestination;
 
         /// <summary>
         /// The "close enough" limit, if the tank is inside this many pixel 
@@ -44,9 +46,14 @@ namespace UWGame.SimSide.AI.Goals
 
 
         public GoalTakeoff(Entity owner)
+            : this(owner, null)
+        {
+        }
+
+        public GoalTakeoff(Entity owner, Point? plannedDestination)
             : base(owner)
         {
-
+            this.plannedDestination = plannedDestination;
         }
 
         /// <summary>
@@ -57,7 +64,7 @@ namespace UWGame.SimSide.AI.Goals
         {
             base.DoVersion(sn); // each class in the class hierarchy snapshots and maintains their own version.
 
-            version = sn.DoVersion(Snapshotter.Version.VehicleSnapshotReferences); // increase this number and make sure to add repair code in DoSnapshot to bring older versions up to this new version!
+            version = sn.DoVersion(Snapshotter.Version.AircraftPassengerRoutes);
             return version;
         }
 
@@ -67,7 +74,7 @@ namespace UWGame.SimSide.AI.Goals
         {
             base.DoSnapshot(sn);
 
-            // FIX: GoalMoveToPosition queues takeoff, flight and landing together, every goal is saved,
+            // BASE: GoalMoveToPosition queues takeoff, flight and landing together, every goal is saved,
             // and Aircraft is set only in Activate - so a save while the pilot walked to the skimmer
             // or waited threw NullReferenceException here (Lars's flight audit, 2026-11-17). A goal
             // that has not started saves no aircraft: Invalid, not the default 0, which is a real
@@ -79,6 +86,14 @@ namespace UWGame.SimSide.AI.Goals
 
             aircraftID = sn.DoEntityID(aircraftID);
             this.destinationPoint = sn.DoVector3(destinationPoint);
+            if (version == Snapshotter.Version.VehicleAnimationRequests)
+                sn.DoBool(false);
+            if (version >= Snapshotter.Version.AircraftPassengerRoutes)
+            {
+                bool hasPlannedDestination = sn.DoBool(plannedDestination.HasValue);
+                Point destination = sn.DoPoint(plannedDestination ?? Point.Zero);
+                plannedDestination = hasPlannedDestination ? destination : null;
+            }
 
             sn.Ignore(Aircraft);
             sn.Ignore(vehicleComponent);
@@ -99,7 +114,53 @@ namespace UWGame.SimSide.AI.Goals
             vehicleComponent = Aircraft?.Vehicle;
         }
 
+        public override bool HandleMessage(Message message)
+        {
+            if (ForwardMessageToFrontMostSubgoal(message))
+            {
+                return true;
+            }
 
+            if (message.MessageType == Message.MessageTypes.OKImOn)
+            {
+                return true;
+            }
+
+            if (message.MessageType != Message.MessageTypes.PickMeUp)
+            {
+                return false;
+            }
+
+            if (Aircraft == null || vehicleComponent == null || !plannedDestination.HasValue
+                || StartsInTheAir(Aircraft.PlaySiteLocation.Z))
+            {
+                return true;
+            }
+
+            FromTo request = (FromTo)message.OtherInfo;
+            if (Maps.MapManager.WorldPosToTile(request.To) != plannedDestination.Value
+                || vehicleComponent.Passengers.Count + vehicleComponent.WaitingForPassengers
+                    >= ((VehicleContainerType)Aircraft.EntityType.ContainerType).MaxPassengers)
+            {
+                return true;
+            }
+
+            foreach (Passenger scheduledPassenger in vehicleComponent.PassengerItinerary)
+            {
+                if (scheduledPassenger != null && scheduledPassenger.Entity == message.Sender)
+                {
+                    return true;
+                }
+            }
+
+            vehicleComponent.PassengerItinerary.Add(new Passenger(null, 0, request.To, message.Sender));
+            vehicleComponent.WaitingForPassengers++;
+
+            // BASE: send the vehicle position before the wait can activate; GoalFollowPath computes the offset.
+            message.Sender.SendMessage(new Message(entity, Message.MessageTypes.GoToRendezvousPoint, Aircraft.PlaySiteLocation));
+            AddSubgoal(new GoalWaitForPassenger(entity, 12, message.Sender));
+            return true;
+        }
 
         protected override void Activate()
         {
@@ -113,13 +174,20 @@ namespace UWGame.SimSide.AI.Goals
             }
             vehicleComponent = Aircraft.Vehicle;
 
+            // NEW (issue #33): leaving the spot it stood on frees it for the others. Only that one -
+            // when the flight's landing spot was found before the takeoff, the lock already moved there.
+            if (StoppingSpot.TryGetReserved(entity, Aircraft, out Vector3 heldSpot)
+                && Aircraft.MapPosition.HasValue && Maps.MapManager.WorldPosToTile(heldSpot) == Aircraft.MapPosition.Value)
+            {
+                StoppingSpot.Release(entity, Aircraft);
+            }
 
             Status = Status.Active;
             /*
             destinationPoint = new Vector3(MapManager.tileSize * (0.5f + entity.MapPosition.X),
                     MapManager.tileSize * (0.5f + entity.MapPosition.Y), TargetAltitude);
             */ // NEW: use the aircraft position instead of the pilot's:
-            destinationPoint = new Vector3(Aircraft.PlaySiteLocation.X, Aircraft.PlaySiteLocation.Y, ((VehicleContainerType)Aircraft.EntityType.ContainerType).Aircraft.CruiseAltitude);
+            destinationPoint = new Vector3(Aircraft.PlaySiteLocation.X, Aircraft.PlaySiteLocation.Y, Aircraft.EntityType.LocomotorType.VTOLLocomotorType.CruiseAltitude);
 
 
             /**
@@ -143,23 +211,35 @@ namespace UWGame.SimSide.AI.Goals
             if (StartsInTheAir(Aircraft.PlaySiteLocation.Z))
             {
                 Aircraft.Locomotor.MoveSpeed = 0f;
-                // FIX: the vertical speed too. A landing cut short left it descending, and this climb
+                // BASE: the vertical speed too. A landing cut short left it descending, and this climb
                 // began at that downward speed, with 30 px/s per second to turn it round (Lars's flight audit,
                 // 2026-11-17). A speed, not a position: nothing jumps.
-                vehicleComponent.Aircraft.VerticalSpeed = 0f;
+                Aircraft.Locomotor.VTOLLocomotor.VerticalSpeed = 0f;
                 return;
             }
 
-            // TODO: rework this... perhaps send a message when the aircraft is ready to take off.
-            // We need to run these 5 anims in parallel!
-            // start the propeller animations
-            AddSubgoal(new GoalWait(Aircraft, 3d, null, AnimModifier.Pre, AnimModifier.Right, AnimModifier.Slow)); //, Aircraft.ID));
-            AddSubgoal(new GoalWait(Aircraft, 3d, null, AnimModifier.Pre, AnimModifier.Left, AnimModifier.Slow)); //, Aircraft.ID));
+            // BASE: a pilot already in the aircraft may not have a driven-vehicle trigger.
+            entity.AttachTrigger(new Trigger(entity, null, GameData.Instance.AllTriggerTypes["drivenVehicle"]));
 
-            // close all doors before takeoff:
-            AddSubgoal(new GoalWait(Aircraft, 3d, AnimAction.Containing, AnimModifier.Crew)); //, Aircraft.ID));
-            AddSubgoal(new GoalWait(Aircraft, 3d, AnimAction.Containing, AnimModifier.Passenger)); //, Aircraft.ID));
-            AddSubgoal(new GoalWait(Aircraft, 3d, AnimAction.Containing, AnimModifier.Open)); //, Aircraft.ID));  
+            // BASE: wait for passengers reserved to board before starting the engines.
+            int passengersToWaitFor = vehicleComponent.WaitingForPassengers;
+            foreach (Passenger passenger in vehicleComponent.PassengerItinerary)
+            {
+                if (passengersToWaitFor == 0)
+                {
+                    break;
+                }
+
+                if (passenger != null && passenger.Entity != null && !vehicleComponent.Passengers.Contains(passenger.Entity))
+                {
+                    AddSubgoal(new GoalWaitForPassenger(entity, 12, passenger.Entity));
+                    passengersToWaitFor--;
+                }
+            }
+
+            // Request both engine starts and both door closures concurrently. The three-second
+            // simulation delay is fixed; takeoff does not depend on client animation completion.
+            AddSubgoal(new GoalWait(entity, new List<AnimConditions>(TakeoffAnimationConditions()), 3d, animationTargetEntity: Aircraft));
 
 
 
@@ -211,6 +291,14 @@ namespace UWGame.SimSide.AI.Goals
             //));
         }
 
+        private static IEnumerable<AnimConditions> TakeoffAnimationConditions()
+        {
+            yield return new AnimConditions { Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Pre, (int)AnimModifier.Right, (int)AnimModifier.Slow) };
+            yield return new AnimConditions { Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Pre, (int)AnimModifier.Left, (int)AnimModifier.Slow) };
+            yield return new AnimConditions { Action = AnimAction.Containing, Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Crew) };
+            yield return new AnimConditions { Action = AnimAction.Containing, Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Passenger) };
+        }
+
         // PORT: GoalLand puts an aircraft down at altitude 0; anything above a pixel is still flying.
         public static bool StartsInTheAir(float altitude)
         {
@@ -222,7 +310,7 @@ namespace UWGame.SimSide.AI.Goals
             float elapsedTime = (float)elapsed.ElapsedGameTime.TotalSeconds;
 
             Vector2 planeAdjustment = Vector2.Zero;
-            float previousMoveSpeed = vehicleComponent.Aircraft.VerticalSpeed;
+            float previousMoveSpeed = aircraft.Locomotor.VTOLLocomotor.VerticalSpeed;
 
             // do vertical accel/decel:
             double distToTarget = Vector3.Distance(destinationPoint, aircraft.PlaySiteLocation);
@@ -236,7 +324,7 @@ namespace UWGame.SimSide.AI.Goals
                 // decelerate:
                 speed = (Math.Sign(speed)) * Math.Min(distToTarget / vehicleContainerType.Deceleration, Math.Abs(speed));
 
-                vehicleComponent.Aircraft.VerticalSpeed = (float)speed;
+                aircraft.Locomotor.VTOLLocomotor.VerticalSpeed = (float)speed;
 
             }
 
@@ -246,8 +334,8 @@ namespace UWGame.SimSide.AI.Goals
             planeAdjustment.Y = MathHelper.Clamp(destinationPoint.Y - aircraft.PlaySiteLocation.Y, -maxAdjustment, maxAdjustment);
 
             // move the aircraft:  
-            ////pilot.Location = aircraft.Location + new Vector3(planeAdjustment, vehicleComponent.Aircraft.VerticalSpeed * elapsedTime);
-            aircraft.Location = aircraft.Location + new Vector3(planeAdjustment, vehicleComponent.Aircraft.VerticalSpeed * elapsedTime);
+            ////pilot.Location = aircraft.Location + new Vector3(planeAdjustment, aircraft.Locomotor.VTOLLocomotor.VerticalSpeed * elapsedTime);
+            aircraft.Location = aircraft.Location + new Vector3(planeAdjustment, aircraft.Locomotor.VTOLLocomotor.VerticalSpeed * elapsedTime);
 
 
             if (aircraft.Renderable.RenderAsModel.ModelData.HasAircraftDucts)
@@ -283,13 +371,13 @@ namespace UWGame.SimSide.AI.Goals
                 Aircraft.Renderable.RenderAsModel.AnimatedModel.ModelAnimator.ShowMesh("propeller_left", false);
                 Aircraft.Renderable.RenderAsModel.AnimatedModel.ModelAnimator.ShowMesh("propeller_right", false);
 
-                float desiredMoveSpeed = ((VehicleContainerType)Aircraft.EntityType.ContainerType).Aircraft.MaxVerticalMoveSpeed;
+                float desiredMoveSpeed = Aircraft.EntityType.LocomotorType.VTOLLocomotorType.MaxVerticalMoveSpeed;
 
 
                 if (UpdateAircraftUpDown(desiredMoveSpeed, elapsed, entity, Aircraft, vehicleComponent, destinationPoint))
                 {
                     Aircraft.Locomotor.MoveSpeed = 0f;
-                    vehicleComponent.Aircraft.VerticalSpeed = 0f;
+                    Aircraft.Locomotor.VTOLLocomotor.VerticalSpeed = 0f;
                     Status = Status.Completed;
                 }
                 else

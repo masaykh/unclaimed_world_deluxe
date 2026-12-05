@@ -804,7 +804,14 @@ namespace UWGame.SimSide.AI.Goals
                     case Message.MessageTypes.DrivenVehicleIsNear:
                         // Are we looking for a ride? We must not be driving already.
 
-                        // we must not go here again after getting GoToRendezvousPoint!
+                        // BASE: don't request another ride while a boarding attempt is queued.
+                        foreach (Goal subgoal in Subgoals)
+                        {
+                            if (subgoal is GoalEnterVehicleAsPassenger || subgoal is GoalWaitAsPassenger)
+                            {
+                                return true;
+                            }
+                        }
 
                         if (parentGoal != null && parentGoal.VehicleUseByGoal == GoalMoveToPosition.VehicleUse.FreeUpAfterUse &&
                             parentGoal.UsedVehicle == null)

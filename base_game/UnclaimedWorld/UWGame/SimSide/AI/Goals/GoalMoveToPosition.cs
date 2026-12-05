@@ -353,11 +353,7 @@ namespace UWGame.SimSide.AI.Goals
                     if (((VehicleContainerType)vehicleData.EntityType.ContainerType).Aircraft != null)
                     {
                         // go by plane:
-                        // TODO: Find Landing spot!
-                        AddSubgoal(new GoalTakeoff(entity));
-                        AddSubgoal(new GoalFlyToPosition(entity, DestinationTilePos.Value.ToPoint()));
-                        AddSubgoal(new GoalLand(entity));
-
+                        AddFlight(vehicleData.EntityID);
                         return;
                     }
                     else
@@ -595,7 +591,16 @@ namespace UWGame.SimSide.AI.Goals
 
                             EntityID? inUseBy = entityIntelligence.Allegiance.SharedKnowledge.GetInUseBy(vehicleData.EntityID);
                             //TODO: TaskProcess
-                            if (//vehicleComponent.DrivenBy == null && ?????
+                            // BASE: the studio's open question ("DrivenBy == null && ?????") answered the
+                            // way hauling answers it (Entity.IsVehicleValidForHauling): not a vehicle
+                            // someone else drives. The reservation alone is not enough - it clears when
+                            // the pilot's travel goal ends (Deactivate, FreeUpAfterUse) while he is
+                            // still seated, and a colonist who then picked the skimmer failed to board
+                            // it three times (issue #27). GetFreeDriversSlot is also null while another
+                            // colonist is walking to the seat (TargetedBy).
+                            bool driverSeatFree = vehicleData.GetFreeDriversSlot() != null
+                                || entity.DrivingVehicle == vehicleData.EntityID;
+                            if (driverSeatFree &&
                                 inUseBy == null && // vehicleComponent.TakenBy == null &&
                                                    // !The.Sim.IsKnownToBeDestroyed(allegiance, vehicle) && // NEW
                                 Entity.IsFunctional(vehicleData) &&  //EvaluateHaulingJobs.ScoreIsEntityFunctional(vehicleData) > 0.0 && 
@@ -626,7 +631,7 @@ namespace UWGame.SimSide.AI.Goals
                                     timeByVehicleOverTerrain = Common.DistanceOctile(vehicleLocation, destinationWorldLocation) / vehicleData.CurrentMaximumSpeed.Value; //  .Locomotor.CurrentMaximumSpeed;
 
                                     // aircraft take some time taking off and landing.     
-                                    timeByVehicleOverTerrain += 2 * vehicleContainerType.Aircraft.EstimatedTakeOffLandingTime;
+                                    timeByVehicleOverTerrain += 2 * vehicleData.EntityType.LocomotorType.VTOLLocomotorType.EstimatedTakeOffLandingTime;
                                 }*/
                                 if (vehicleContainerType.Transport == SurfaceType.TransportType.Air)
                                 {
@@ -718,14 +723,55 @@ namespace UWGame.SimSide.AI.Goals
 
         }
 
+        /// <summary>
+        /// NEW (issue #33): the studio's "TODO: Find Landing spot!". The aircraft landed on the
+        /// destination tile whatever stood there - the building it was going to, another skimmer.
+        /// It now lands on the spot StoppingSpot chooses for Travel: a free helipad near the
+        /// destination, else the nearest acceptable ground to it, reserved and re-checked on the
+        /// way in. A pilot who came down short of his final destination walks the rest, as a
+        /// driver who parked does (GoByVehicle). With no acceptable spot at all, the studio's
+        /// flight, unreserved.
+        /// </summary>
+        private void AddFlight(EntityID aircraftID)
+        {
+            Point destinationTile = DestinationTilePos.Value.ToPoint();
+            Entity aircraft = Entity.FindByID(aircraftID);
+
+            // the takeoff goal needs the intended landing tile to accept only feasible passenger requests.
+            AddSubgoal(new GoalTakeoff(entity, destinationTile));
+            if (aircraft != null && StoppingSpot.Find(entity, aircraft, destinationTile, StopPurpose.Travel, out Vector3 spot))
+            {
+                Point landing = MapManager.WorldPosToTile(spot);
+                AddSubgoal(new GoalFlyToPosition(entity, landing, StopPurpose.Travel, destinationTile));
+
+                AddSubgoal(new GoalLand(entity, destinationTile));
+                AddSubgoal(new GoalExitVehicle(entity, aircraftID));
+                if (landing != destinationTile && IsFinalDestination)
+                {
+                    AddSubgoal(new GoalMoveToPosition(entity, Destination.Value.ToVector3(), ownersOfVehicles, VehicleUse.NoVehicle));
+                }
+
+                /*
+                AddSubgoal(new GoalLand(entity, destinationTile));
+                if (landing != destinationTile && IsFinalDestination)
+                {
+                    AddSubgoal(new GoalExitVehicle(entity, aircraftID));
+                    AddSubgoal(new GoalMoveToPosition(entity, Destination.Value.ToVector3(), ownersOfVehicles, VehicleUse.NoVehicle));
+                }*/
+
+                return;
+            }
+            AddSubgoal(new GoalFlyToPosition(entity, destinationTile));
+            AddSubgoal(new GoalLand(entity, destinationTile));
+            AddSubgoal(new GoalExitVehicle(entity, aircraftID));
+        }
+
         private void GoByVehicle(IKnownEntityData vehicleToUse)
         {
             // NEW
             if (((VehicleContainerType)vehicleToUse.EntityType.ContainerType).Aircraft != null)
             {
-                AddSubgoal(new GoalTakeoff(entity));
-                AddSubgoal(new GoalFlyToPosition(entity, DestinationTilePos.Value.ToPoint()));
-                AddSubgoal(new GoalLand(entity));
+                AddFlight(vehicleToUse.EntityID);
                 return;
             }
             else
@@ -737,11 +783,18 @@ namespace UWGame.SimSide.AI.Goals
 
                 parkingArea = VehicleContainer.GetSurroundingAreaUsingEntityRadius(vehicleToUse, DestinationTilePos.Value.ToPoint());
 
-                // NEW:
-                // we use the vehicle's transport type instead of the driver's.
-                if (VehicleContainer.FindParkingSpot(vehicleToUse.MapPosition.Value, entity.Intelligence.Allegiance, vehicleToUse, parkingArea, //targetBuilding.GetSurroundingAreaUsingEntityRadius(vehicleToUse),
-                    ((VehicleContainerType)vehicleToUse.EntityType.ContainerType).Transport, entityIntelligence.ProtectionLevel, entity.EntityType, entityIntelligence.ThreatStance,
-                    DestinationTilePos.Value.ToPoint(), out parkAtLocation)) // out parkAtTile, out parkAtOffset))
+                // NEW (issue #33): through StoppingSpot, which runs the same FindParkingSpot with the
+                // spots other vehicles of the side have reserved, and those the driver would panic
+                // on, blocked - and reserves the one it finds.
+                Entity vehicleEntity = Entity.FindByID(vehicleToUse.EntityID);
+                bool parked = vehicleEntity != null
+                    ? StoppingSpot.Find(entity, vehicleEntity, DestinationTilePos.Value.ToPoint(), StopPurpose.Park, out parkAtLocation)
+                    // NEW:
+                    // we use the vehicle's transport type instead of the driver's.
+                    : VehicleContainer.FindParkingSpot(vehicleToUse.MapPosition.Value, entity.Intelligence.Allegiance, vehicleToUse, parkingArea, //targetBuilding.GetSurroundingAreaUsingEntityRadius(vehicleToUse),
+                        ((VehicleContainerType)vehicleToUse.EntityType.ContainerType).Transport, entityIntelligence.ProtectionLevel, entity.EntityType, entityIntelligence.ThreatStance,
+                        DestinationTilePos.Value.ToPoint(), out parkAtLocation); // out parkAtTile, out parkAtOffset))
+                if (parked)
                 {
                     // Nesting.IsNested: To make sure we don't end here again in an infinite recursion!
                     AddSubgoal(new GoalMoveToPosition(entity, parkAtLocation, Nesting.IsNested, ownersOfVehicles));

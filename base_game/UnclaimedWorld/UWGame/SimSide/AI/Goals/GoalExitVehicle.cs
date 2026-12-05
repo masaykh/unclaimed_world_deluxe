@@ -39,7 +39,7 @@ namespace UWGame.SimSide.AI.Goals
         {
             base.DoVersion(sn); // each class in the class hierarchy snapshots and maintains their own version.
 
-            version = sn.DoVersion(Snapshotter.Version.Original); // increase this number and make sure to add repair code in DoSnapshot to bring older versions up to this new version!
+            version = sn.DoVersion(Snapshotter.Version.GoalWaitAnimationTarget);
             return version;
         }
 
@@ -50,6 +50,11 @@ namespace UWGame.SimSide.AI.Goals
             base.DoSnapshot(sn);
 
             this.vehicle = (EntityID)sn.DoEnum(vehicle);
+            if (version == Snapshotter.Version.VehicleAnimationRequests)
+            {
+                sn.DoBool(false);
+                sn.DoBool(false);
+            }
 
             return this;
         }
@@ -66,7 +71,7 @@ namespace UWGame.SimSide.AI.Goals
             return vehicleEntity.Vehicle?.Aircraft != null && vehicleEntity.PlaySiteLocation.Z > 1f;
         }
 
-        private static bool CanStandOn(Point tile)
+        internal static bool CanStandOn(Point tile) // PORT: shared with GoalTakeFive.FindHome
         {
             if (tile.X < 0 || tile.Y < 0 || tile.X >= The.Map.mapTileWidth || tile.Y >= The.Map.mapTileHeight)
             {
@@ -142,17 +147,30 @@ namespace UWGame.SimSide.AI.Goals
                         Status = Status.Failed;
                         return;
                     }
+                    // NEW (issue #33): the nearest spot StoppingSpot accepts - safe for his stance,
+                    // and nobody else's - reserved and re-checked on the way. When there is none,
+                    // the nearest tile he can stand on, as before, without a reservation.
                     Point here = vehicleEntity.MapPosition.Value;
-                    Point? landing = FindLandingTile(here, CanStandOn, LandingSearchRadius);
-                    if (landing.HasValue && landing.Value != here)
+                    if (StoppingSpot.Find(entity, vehicleEntity, here, StopPurpose.PutDown, out Vector3 spot))
                     {
-                        AddSubgoal(new GoalFlyToPosition(entity, landing.Value));
+                        Point landing = MapManager.WorldPosToTile(spot);
+                        if (landing != here)
+                        {
+                            AddSubgoal(new GoalFlyToPosition(entity, landing, StopPurpose.PutDown, here));
+                        }
+                    }
+                    else
+                    {
+                        Point? landing = FindLandingTile(here, CanStandOn, LandingSearchRadius);
+                        if (landing.HasValue && landing.Value != here)
+                        {
+                            AddSubgoal(new GoalFlyToPosition(entity, landing.Value));
+                        }
                     }
                     AddSubgoal(new GoalLand(entity));
                 }
 
-                // TODO: change this:
-                AddSubgoal(new GoalWait(entity, 3, AnimAction.Containing, AnimModifier.Crew)); //, vehicle));
+                AddSubgoal(new GoalWait(entity, new List<AnimConditions> { GoalEnterVehicleAsDriver.OpenCondition(entity.DrivingVehicle == vehicle) }, 3, animationTargetEntity: vehicle));
 
 
                 //AddSubgoal(new GoalStartAnimationAndWaitForEnd(entity, vehicleEntity.EntityID, "driver_entry", Playback.Forwards, StartingPoint.Current, //TODO DECOUPLE
@@ -261,7 +279,7 @@ namespace UWGame.SimSide.AI.Goals
                         }
 
                         // close the door...
-                        vehicleEntity.Renderable.StartAdditionalAnimation("driver_entry", Playback.Backwards, StartingPoint.Current, BlendMode.Normal);
+                        vehicleEntity.Renderable.StartAdditionalAnimation(isDriving ? "driver_entry" : "passenger_entry", Playback.Backwards, StartingPoint.Current, BlendMode.Normal);
 
 
                         Status = Status.Completed;
@@ -278,5 +296,6 @@ namespace UWGame.SimSide.AI.Goals
              return Status;*/
 
         }
+
     }
 }

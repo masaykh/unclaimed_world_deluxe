@@ -2,7 +2,10 @@ using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using UWGame.SimSide.AI.Pathfinding;
+using UWGame.SimSide.Buildings;
 using UWGame.SimSide.Entities;
+using UWGame.SimSide.Entities.Containers.Components;
+using UWGame.SimSide.Expeditions;
 using UWGame.SimSide.Maps;
 using UWGame.SimSide.Resources;
 using UWGame.SimSide.Snapshots;
@@ -182,6 +185,10 @@ internal class GoalTakeFive : CompositeGoal, ITopLevelGoal
 			{
 				return;
 			}
+			if (TryFlyHome())
+			{
+				return;
+			}
 			DiscomfortMap discomfortMap = entityIntelligence.Allegiance.SharedKnowledge.GetDiscomfortMap(entityIntelligence.ProtectionLevel, entity.EntityType, entityIntelligence.ThreatStance);
 			int num = discomfortMap.Map.GetValue(entity.MapPosition.Value);
 			if (entity.ContainedBy.HasValue)
@@ -236,8 +243,91 @@ internal class GoalTakeFive : CompositeGoal, ITopLevelGoal
 		}
 	}
 
+	/// <summary>
+	/// BASE: an idle pilot who is still in the air flies home instead of hovering until
+	/// GoalDoTakeFive's ContainerIsTooCrowded puts him out, wherever he happens to be (issue #25).
+	/// Home is the nearest free helipad, for an aircraft that uses them (Lars: "Return to base
+	/// should prioritize helipads"); else the standable tile nearest the expedition's centre. He
+	/// lands and takes five there, which gets him out at home.
+	///
+	/// A job that turns up on the way takes him straight from the air: ProcessWhileActive
+	/// arbitrates while he flies, so he does not land first and take off again (Lars's other point).
+	/// A job that exists when his last one ends needs nothing new - GoalThink arbitrates over every
+	/// evaluator before it settles on idling, and GoalMoveToPosition flies an airborne pilot onwards.
+	/// No state of its own: the subgoals are saved, and a loaded game finds him already flying.
+	/// </summary>
+	private bool TryFlyHome()
+	{
+		if (!entity.DrivingVehicle.HasValue)
+		{
+			return false;
+		}
+		Entity aircraft = Entity.FindByID(entity.DrivingVehicle.Value);
+		if (aircraft == null || !aircraft.MapPosition.HasValue || !GoalExitVehicle.IsAirborne(aircraft))
+		{
+			return false;
+		}
+		// NEW (issue #33): home is StoppingSpot's ReturnHome - the nearest helipad of the kind this
+		// aircraft uses (VehicleContainerType.CanUseTerminal) that nobody has reserved and his side
+		// knows no vehicle on, else a spot near the expedition's centre. Reserved, so two pilots
+		// flying home at once no longer choose the same pad, and re-checked on the way.
+		Expedition expedition = entityIntelligence.CurrentExpedition;
+		if (expedition == null)
+		{
+			return false;
+		}
+		Point near = expedition.Center.HasValue ? MapManager.WorldPosToTile(expedition.Center.Value) : aircraft.MapPosition.Value;
+		if (!StoppingSpot.Find(entity, aircraft, near, StopPurpose.ReturnHome, out Vector3 spot))
+		{
+			return false;
+		}
+		Point home = MapManager.WorldPosToTile(spot);
+		if (home != aircraft.MapPosition.Value)
+		{
+			AddSubgoal(new GoalFlyToPosition(entity, home, StopPurpose.ReturnHome, near));
+		}
+		AddSubgoal(new GoalLand(entity));
+
+		base.Status = Status.Active;
+		return true;
+	}
+
+	/// <summary>
+	/// The tile of the terminal nearest <paramref name="from"/> that is not taken; the first of
+	/// equals in list order, so a replay picks the same one. Null when every one is taken, or there
+	/// are none. StoppingSpot ranks terminals with it.
+	/// </summary>
+	public static Point? ChooseTerminalTile(IList<Vector3> terminals, Vector3 from, Func<Point, bool> taken)
+	{
+		Point? best = null;
+		float bestDistance = float.MaxValue;
+		foreach (Vector3 location in terminals)
+		{
+			Point tile = MapManager.WorldPosToTile(location);
+			if (taken(tile))
+			{
+				continue;
+			}
+			float distance = Vector2.DistanceSquared(location.ToVector2(), from.ToVector2());
+			if (distance < bestDistance)
+			{
+				best = tile;
+				bestDistance = distance;
+			}
+		}
+		return best;
+	}
+
 	protected override void ProcessWhileActive(GameTime elapsed)
 	{
+		// BASE: see TryFlyHome. While flying home, look for work as a busy colonist does, at the
+		// slower while-busy rate: GoalTakeFive's inertia starts at zero, so EvaluateTakeFive can win
+		// against it, and each such restart only re-issues the same flight.
+		if (Subgoals.Count > 0 && Subgoals.Peek() is GoalFlyToPosition && entityIntelligence.Brain.ArbitrateWhileBusy(out var _))
+		{
+			HandleSubstitutedGoalByArbitrator();
+			return;
+		}
 		base.Status = ProcessSubgoals(elapsed);
 	}
 
