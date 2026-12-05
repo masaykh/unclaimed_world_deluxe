@@ -1097,6 +1097,11 @@ the download.
 `dataexport <game-dir> --read-back` does the same thing without launching the game,
 which is faster to iterate on and prints exactly which tables worked.
 
+In `particleSystems.xml`, `rotorWashDust` controls aircraft takeoff and landing dust;
+`dust` controls ground vehicles and aircraft crash dust. The two begin with the same
+settings but can be tuned independently. Re-export older base tables, or add the new
+`rotorWashDust` entry, before using them with `--data-from-xml`.
+
 ### What actually round-trips today
 
 **All 69 tables export, read back from the XML alone, and pass the game's validation — 79 files,

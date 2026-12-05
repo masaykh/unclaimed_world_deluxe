@@ -336,8 +336,8 @@ namespace UWGame.ClientSide.Particles
         /// <param name="scale"></param>
         public void AddDust(Entity vehicle, Vector2 worldPosition, float intensity, float scale)
         {
-            // only add dust for vehicles on-screen?
-            ParticleEmitter dustEmitter = vehicle.Renderable.ParticleEmitters?.Find(e => e.System.ParticleSystemType.KeyName == "dust");
+            // NEW: distinguish rotor wash and ground dust by their particle systems.
+            ParticleEmitter dustEmitter = vehicle.Renderable.ParticleEmitters?.Find(e => e.System == this);
 
             if (dustEmitter == null)
             {

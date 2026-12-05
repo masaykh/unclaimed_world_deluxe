@@ -41,6 +41,26 @@ public static class AircraftCrash
     private const float StoppingDistanceMetres = 0.5f;
     private const float EjectionThresholdG = 8f;
 
+    // NEW: common slide physics; friction and yaw response belong to the aircraft type.
+    public const float MinimumSlideSpeed = 10f;
+    public const float GroundGravity = StandardGravity * UnitsPerMetre;
+    public const float SlideYawReferenceSpeed = 100f;
+    public const float SuddenSlideStopRate = 0.15f;
+    public const float SuddenStopYaw = 0.55f;
+
+    // NEW: visual estimates, not measured soil physics; impact scales with vertical energy,
+    // sliding with frictional work per second. Terrain moisture suppresses both.
+    public static float ImpactDustIntensity(float verticalSpeed, float dustFactor)
+    {
+        return MathHelper.Clamp(Severity(verticalSpeed), 0f, 1f) * MathHelper.Clamp(dustFactor, 0f, 1f);
+    }
+
+    public static float SlidingDustIntensity(float speed, float friction, float dustFactor)
+    {
+        return MathHelper.Clamp(speed * friction / (0.5f * ReferenceImpactSpeed), 0f, 1f)
+            * MathHelper.Clamp(dustFactor, 0f, 1f);
+    }
+
     /// <summary>True for the two messages that mean the pilot has stopped flying: Collapse and Die.</summary>
     public static bool IsPilotDown(Message message)
     {
@@ -87,7 +107,8 @@ public static class AircraftCrash
     public static bool Start(Entity aircraft)
     {
         Locomotor locomotor = aircraft.Locomotor;
-        if (locomotor == null || locomotor.CurrentMoveMode == Locomotor.Mode.Ballistic)
+        if (locomotor == null || locomotor.CurrentMoveMode == Locomotor.Mode.Ballistic
+            || locomotor.CurrentMoveMode == Locomotor.Mode.Sliding)
         {
             return false;
         }
@@ -131,7 +152,7 @@ public static class AircraftCrash
     /// <summary>The aircraft has hit the ground at vertical speed <paramref name="impactSpeed"/> in px/s.</summary>
     public static void Impact(Entity aircraft, float impactSpeed)
     {
-        // BASE: horizontal speed is not accounted for; revisit impact damage when sliding is implemented.
+        // BASE: initial impact damage uses vertical speed only; horizontal speed drives the subsequent slide.
         float gForce = ImpactGForce(impactSpeed);
         float severity = Severity(impactSpeed);
         if (severity <= 0f)

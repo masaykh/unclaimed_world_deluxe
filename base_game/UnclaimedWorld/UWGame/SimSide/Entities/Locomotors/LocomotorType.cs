@@ -36,7 +36,8 @@ namespace UWGame.SimSide.Entities.Locomotors
         public LeggedLocomotorType LeggedLocomotorType;
         public VTOLLocomotorType VTOLLocomotorType;
         public BallisticLocomotorType BallisticLocomotorType;
-
+        // NEW: optional design-specific ground-slide parameters.
+        public SlidingLocomotorType SlidingLocomotorType;
 
         public CollisionResponderType CollisionResponderType;
 

@@ -31,7 +31,8 @@ namespace UWGame.SimSide.Entities.Locomotors
         /// </summary>      
         public float BoundingRadius; //TODO DECOUPLE ??
 
-        public enum Mode { None, Legged, Ballistic }
+        // NEW: a crashed aircraft can slide without a flight goal.
+        public enum Mode { None, Legged, Ballistic, Sliding }
 
         private Mode currentMoveMode;
         public Mode CurrentMoveMode
@@ -53,6 +54,8 @@ namespace UWGame.SimSide.Entities.Locomotors
         public LeggedLocomotor LeggedLocomotor;
         public VTOLLocomotor VTOLLocomotor;
         public BallisticLocomotor BallisticLocomotor;
+        // NEW: ground motion after a crash.
+        public SlidingLocomotor SlidingLocomotor;
         public CollisionResponder CollisionResponder;
 
         public ITravelLocomotor TravelLocomotor => (ITravelLocomotor)VTOLLocomotor ?? LeggedLocomotor;
@@ -214,6 +217,12 @@ namespace UWGame.SimSide.Entities.Locomotors
                 BallisticLocomotor = new BallisticLocomotor(this);
             }
 
+            // NEW: the type opts into sliding after impact.
+            if (parent.EntityType.LocomotorType.SlidingLocomotorType != null)
+            {
+                SlidingLocomotor = new SlidingLocomotor(this);
+            }
+
             if (parent.EntityType.LocomotorType.CollisionResponderType != null)
             {
                 CollisionResponder = new CollisionResponder(this);
@@ -289,9 +298,11 @@ namespace UWGame.SimSide.Entities.Locomotors
             this.terrainModifier = sn.DoFloat(terrainModifier);
             this.Rotator = (Rotator)sn.DoISnapshot(Rotator);
             this.VTOLLocomotor = (VTOLLocomotor)sn.DoISnapshot(VTOLLocomotor);
-
-
-
+            // NEW: retain velocity and spin if saved during a slide.
+            if (snapshotVersion >= Snapshotter.Version.SlidingLocomotor)
+            {
+                SlidingLocomotor = (SlidingLocomotor)sn.DoISnapshot(SlidingLocomotor);
+            }
 
             return this;
         }
@@ -299,11 +310,13 @@ namespace UWGame.SimSide.Entities.Locomotors
         /// <summary>
         /// when changes are made to the fields that should be snapshotted, such as type changes, addition or removal of fields, increase this version number!
         /// </summary>
+        // NEW: version of this locomotor's sliding state.
+        private Snapshotter.Version snapshotVersion;
         public override Snapshotter.Version DoVersion(Snapshotter sn)
         {
             base.DoVersion(sn); // each class in the class hierarchy snapshots and maintains their own version.
 
-            return sn.DoVersion(Snapshotter.Version.VTOLLocomotor);
+            return snapshotVersion = sn.DoVersion(Snapshotter.Version.SlidingLocomotor);
         }
 
         public override void LoadPostProcess(Snapshotter sn)
@@ -333,6 +346,14 @@ namespace UWGame.SimSide.Entities.Locomotors
                 BallisticLocomotor.Parent = this;
                 BallisticLocomotor.LoadPostProcess(sn);
             }
+
+            // NEW: restore the slide's parent and collision mode after loading.
+            if (SlidingLocomotor != null)
+            {
+                SlidingLocomotor.Parent = this;
+                SlidingLocomotor.LoadPostProcess(sn);
+            }
+            CollisionResponder?.SetCollisionResponse(currentMoveMode);
 
             if (Rotator != null)
             {
@@ -719,7 +740,17 @@ namespace UWGame.SimSide.Entities.Locomotors
             previousLocation = Parent.Location;
             previousRotation = Parent.Rotation;
 
-
+            // NEW: a crash has no active movement goal or target.
+            if (CurrentMoveMode == Mode.Ballistic && Parent.Vehicle?.Aircraft != null)
+            {
+                BallisticLocomotor.MoveTowardsLocation(gameTime);
+                return;
+            }
+            if (CurrentMoveMode == Mode.Sliding)
+            {
+                SlidingLocomotor.Update(gameTime);
+                return;
+            }
 
             Entity target = Entity.FindByID(targetEntity);
             if (target != null) // we are trying to reach a taret entity
@@ -842,8 +873,31 @@ namespace UWGame.SimSide.Entities.Locomotors
             }
         }
 
+        // NEW: a slide starts from its horizontal velocity, not a projectile target and attack.
+        public void StartMoving(Mode mode, Vector2 horizontalVelocity)
+        {
+            if (mode != Mode.Sliding)
+            {
+                throw new ArgumentOutOfRangeException(nameof(mode), mode, "A horizontal velocity starts a slide only.");
+            }
+            if (Parent.EntityType.LocomotorType?.SlidingLocomotorType == null)
+            {
+                throw new InvalidOperationException("This entity type does not support sliding.");
+            }
+            if (SlidingLocomotor == null)
+            {
+                SlidingLocomotor = new SlidingLocomotor(this);
+            }
+            SlidingLocomotor.StartMoving(horizontalVelocity);
+        }
+
         public void StartMoving(Mode mode, Vector3 target, float speed, float upwardsSpeed, EntityID? launchedByEntity, Allegiances.Allegiance launchedByAllegiance, AttackType attackType, OwnerID? ownerOfCarcass, AttackJob job)
         {
+            // NEW: the projectile arguments cannot initialize a slide.
+            if (mode == Mode.Sliding)
+            {
+                throw new ArgumentException("Use the horizontal-velocity overload to start a slide.", nameof(mode));
+            }
             CurrentMoveMode = mode;
             switch (mode)
             {
@@ -870,6 +924,10 @@ namespace UWGame.SimSide.Entities.Locomotors
                     BallisticLocomotor.MoveTowardsLocation(elapsed);
                     break;
 
+                // NEW: allow the usual locomotor dispatch to advance a slide as well.
+                case Mode.Sliding:
+                    SlidingLocomotor.Update(elapsed);
+                    break;
             }
 
 

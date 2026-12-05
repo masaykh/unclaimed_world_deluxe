@@ -84,7 +84,9 @@ public class Snapshotter
 		StoppingSpots = 11u,
 		VTOLLocomotor = 12u,
 		AircraftPassengerRoutes = 13u,
-		AircraftPassengerDropoff = 14u
+		AircraftPassengerDropoff = 14u,
+		// NEW: locomotors persist the aircraft's ground slide.
+		SlidingLocomotor = 15u
 	}
 
 	public struct TypeInformation

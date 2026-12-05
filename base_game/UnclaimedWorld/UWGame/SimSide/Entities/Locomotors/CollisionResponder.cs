@@ -144,6 +144,8 @@ namespace UWGame.SimSide.Entities.Locomotors
                 case Locomotor.Mode.Ballistic:
                     activeResponder = BallisticCollisionResponder;
                     break;
+                // NEW: sliding aircraft are not ballistic projectiles.
+                case Locomotor.Mode.Sliding:
                 case Locomotor.Mode.None:
                     activeResponder = null; //?? 
                     break;

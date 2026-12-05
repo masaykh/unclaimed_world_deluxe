@@ -34,7 +34,8 @@ namespace UWGame.ClientSide.Particles
 
         public Dictionary<ParticleSystemType, ParticleSystem> ParticleSystems = new Dictionary<ParticleSystemType, ParticleSystem>();
 
-
+        // NEW: impact puffs outlive the aircraft, but must be removed from their tile after expiry.
+        private readonly List<(Renderable Renderable, TerrainTile Tile, double Expiry)> aircraftImpactDust = new List<(Renderable, TerrainTile, double)>();
 
         //  private Dictionary<Vector2, ParticleEmitter> ActiveDustStormPlumes = new Dictionary<Vector2, ParticleEmitter>();
 
@@ -332,7 +333,46 @@ namespace UWGame.ClientSide.Particles
               }*/
         }
 
+        // NEW: rotor wash has its own system and particle pool, separate from ground dust.
+        public void AddRotorWashDust(Entity aircraft, Vector3 position, float intensity, float scale)
+        {
+            if (The.MapUI.WorldPositionIsOnScreen(position, 10f))
+            {
+                ParticleSystem system = ParticleSystems[GameData.Instance.AllParticleSystems["rotorWashDust"]];
+                system.AddDust(aircraft, position.ToVector2(), intensity, scale);
+            }
+        }
 
+        // NEW: a one-shot ground puff has its own renderable, so destroying the aircraft does not erase it.
+        public void AddAircraftImpactDust(Vector3 position, float intensity)
+        {
+            if (intensity <= 0f || !The.MapUI.WorldPositionIsOnScreen(position, 10f))
+                return;
+
+            ParticleSystem system = ParticleSystems[GameData.Instance.AllParticleSystems["dust"]];
+            float scale = 0.15f + 0.25f * intensity;
+            float lifetimeFactor = 0.3f + 1.4f * intensity;
+            Renderable renderable = RenderableFactory.Produce(null, emitterType);
+            renderable.Location = position;
+            ParticleEmitter emitter = system.AddEmitter(renderable, scale, null, Vector2.Zero);
+            emitter.Intensity = intensity;
+            emitter.AddParticles(scale, position.ToVector2(), lifetimeFactor);
+            TerrainTile tile = The.Map.GetTile(MapManager.WorldPosToTile(position));
+            tile.AddRenderable(renderable);
+            aircraftImpactDust.Add((renderable, tile, The.Sim.TotalUnPausedGameTimeInSeconds + system.ParticleSystemType.maxLifetime * lifetimeFactor));
+        }
+
+        // NEW: sliding shares the dust particles but not the rotor emitter or its cooldown.
+        public void AddAircraftSlidingDust(Entity aircraft, float intensity)
+        {
+            Vector3 position = aircraft.PlaySiteLocation;
+            if (intensity <= 0f || !The.MapUI.WorldPositionIsOnScreen(position, 10f))
+                return;
+
+            ParticleSystem system = ParticleSystems[GameData.Instance.AllParticleSystems["dust"]];
+            float scale = 0.1f + 0.2f * intensity;
+            system.AddDust(aircraft, position.ToVector2(), intensity, scale);
+        }
 
         /// <summary>
         /// Where in world coords. scale should be 0.1f - 0.5f or so...
@@ -358,6 +398,17 @@ namespace UWGame.ClientSide.Particles
 
         public void Update()
         {
+            // NEW: remove finished impact puffs from both the tile and the particle system.
+            for (int i = aircraftImpactDust.Count - 1; i >= 0; i--)
+            {
+                var puff = aircraftImpactDust[i];
+                if (The.Sim.TimepointReached(puff.Expiry))
+                {
+                    puff.Tile.RenderablesOnTile.Remove(puff.Renderable);
+                    puff.Renderable.Destroy();
+                    aircraftImpactDust.RemoveAt(i);
+                }
+            }
 
             // each system updates its own emitters
             foreach (var item in ParticleSystems)

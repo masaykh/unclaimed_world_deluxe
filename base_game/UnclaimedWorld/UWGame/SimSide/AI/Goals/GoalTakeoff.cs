@@ -407,7 +407,8 @@ namespace UWGame.SimSide.AI.Goals
             float dustIntensity = Math.Max((altitudeForDust - aircraft.PlaySiteLocation.Z) / altitudeForDust, 0f);
             dustIntensity *= The.Map.GetTile(aircraft.MapPosition.Value).GetDustFactor();
 
-            The.Client.ParticleManager.AddDust(aircraft, aircraft.PlaySiteLocation, dustIntensity, GameData.Instance.Constants.SkimmerDustScale);
+            // NEW: rotor wash and ground-contact dust use independently tunable particle systems.
+            The.Client.ParticleManager.AddRotorWashDust(aircraft, aircraft.PlaySiteLocation, dustIntensity, GameData.Instance.Constants.SkimmerDustScale);
         }
     }
 }

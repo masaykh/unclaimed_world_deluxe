@@ -203,29 +203,9 @@ public class ParticlesLoader
 			maxLifetime = 0.7f,
 			TimeBetweenEmitting = 0.3f
 		});
-		particleSystemType = new ParticleSystemType("dust", 40);
-		particleSystemType.minInitialSpeed = 0f;
-		particleSystemType.maxInitialSpeed = 20f;
-		particleSystemType.minAcceleration = 0f;
-		particleSystemType.maxAcceleration = 0f;
-		particleSystemType.StartMeanMoveDirectionInDegrees = 90f;
-		particleSystemType.StartMaxMoveDirectionDifferenceInDegrees = 10f;
-		particleSystemType.TextureFilename = "smoke";
-		particleSystemType.EmitParticlesManually = true;
-		particleSystemType.MaxWindAccelerationFactor = 0.5f;
-		particleSystemType.MinWindAccelerationFactor = 1f;
-		particleSystemType.IsAffectedByWind = true;
-		particleSystemType.minRotationSpeed = -(float)Math.PI / 20f;
-		particleSystemType.maxRotationSpeed = (float)Math.PI / 20f;
-		particleSystemType.minScale = 1f;
-		particleSystemType.maxScale = 3f;
-		particleSystemType.MinNumParticles = 2;
-		particleSystemType.MaxNumParticles = 3;
-		particleSystemType.StartColor = new Color(196, 122, 96);
-		particleSystemType.endColor = particleSystemType.StartColor;
-		particleSystemType.minLifetime = 4f;
-		particleSystemType.maxLifetime = 6f;
-		obj.Add(particleSystemType);
+		// NEW: start rotor wash with the studio's dust appearance, but allow independent tuning.
+		obj.Add(CreateDustType("dust"));
+		obj.Add(CreateDustType("rotorWashDust"));
 		particleSystemType = new ParticleSystemType("sulphurousSmoke", 40);
 		particleSystemType.StartMeanMoveDirectionInDegrees = 90f;
 		particleSystemType.StartMaxMoveDirectionDifferenceInDegrees = 10f;
@@ -759,5 +739,35 @@ public class ParticlesLoader
 			spriteBlendState = BlendState.AlphaBlend
 		});
 		return obj;
+	}
+
+	// NEW: both systems initially retain the studio's dust settings.
+	private static ParticleSystemType CreateDustType(string key)
+	{
+		ParticleSystemType dust = new ParticleSystemType(key, 40)
+		{
+			minInitialSpeed = 0f,
+			maxInitialSpeed = 20f,
+			minAcceleration = 0f,
+			maxAcceleration = 0f,
+			StartMeanMoveDirectionInDegrees = 90f,
+			StartMaxMoveDirectionDifferenceInDegrees = 10f,
+			TextureFilename = "smoke",
+			EmitParticlesManually = true,
+			MaxWindAccelerationFactor = 0.5f,
+			MinWindAccelerationFactor = 1f,
+			IsAffectedByWind = true,
+			minRotationSpeed = -(float)Math.PI / 20f,
+			maxRotationSpeed = (float)Math.PI / 20f,
+			minScale = 1f,
+			maxScale = 3f,
+			MinNumParticles = 2,
+			MaxNumParticles = 3,
+			StartColor = new Color(196, 122, 96),
+			minLifetime = 4f,
+			maxLifetime = 6f
+		};
+		dust.endColor = dust.StartColor;
+		return dust;
 	}
 }

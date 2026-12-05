@@ -3656,6 +3656,13 @@ public class PlaceGameEntities
         AddColonyItem(entity2, new Point(5, 5));
 
         AddFinishedStructure("structure:sensor", new Point(5, 10), expedition);
+        AddFinishedStructure("structure:sensor", new Point(5, 18), expedition);
+        AddFinishedStructure("structure:sensor", new Point(5, 28), expedition);
+        AddFinishedStructure("structure:sensor", new Point(5, 38), expedition);
+        AddFinishedStructure("structure:sensor", new Point(15, 10), expedition);
+        AddFinishedStructure("structure:sensor", new Point(15, 18), expedition);
+        AddFinishedStructure("structure:sensor", new Point(15, 28), expedition);
+        AddFinishedStructure("structure:sensor", new Point(15, 38), expedition);
 
         // why does it have Intelligence, and allegiance..?
         AddColonyVehicle(new Entity(GameData.Instance.AllEntityTypes["entity:skimmer"]), new Point(5, 6));

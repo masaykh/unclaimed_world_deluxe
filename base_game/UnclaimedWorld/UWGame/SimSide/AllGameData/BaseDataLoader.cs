@@ -1158,7 +1158,9 @@ public class BaseDataLoader : DataLoader
 				MaxVerticalMoveSpeed = 90f
 			},
 			// BASE: what it falls on when its pilot collapses or dies in the air (AircraftCrash, issue #26).
-			BallisticLocomotorType = new BallisticLocomotorType()
+			BallisticLocomotorType = new BallisticLocomotorType(),
+			// NEW: hull friction and spin response after a crash.
+			SlidingLocomotorType = new SlidingLocomotorType { Friction = 0.45f, YawSpeed = 0.6f }
 		};
 		entityType.ContainerType = new VehicleContainerType(8f)
 		{
@@ -1315,7 +1317,9 @@ public class BaseDataLoader : DataLoader
 				MaxVerticalMoveSpeed = 90f
 			},
 			// BASE: what it falls on when its pilot collapses or dies in the air (AircraftCrash, issue #26).
-			BallisticLocomotorType = new BallisticLocomotorType()
+			BallisticLocomotorType = new BallisticLocomotorType(),
+			// NEW: the larger aircraft has its own slide tuning.
+			SlidingLocomotorType = new SlidingLocomotorType { Friction = 0.5f, YawSpeed = 0.45f }
 		};
 		entityType.ContainerType = new VehicleContainerType(14f)
 		{

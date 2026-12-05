@@ -105,6 +105,7 @@ public sealed class PilotlessAircraftFallsTests
                 var type = types.Single(t => t.KeyName == key);
                 Assert.IsNotNull(type.LocomotorType.VTOLLocomotorType, key);
                 Assert.IsNotNull(type.LocomotorType.BallisticLocomotorType, key);
+                Assert.IsNotNull(type.LocomotorType.SlidingLocomotorType, key);
             }
         }
         finally
