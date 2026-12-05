@@ -6211,6 +6211,11 @@ namespace UWGame.SimSide.Entities
             if (EntityType.BiologicalType == null)
                 return null;
 
+            // BASE: tell the Brain first, while its goals are still in place (Lars, PR #30). The
+            // studio declared Message.MessageTypes.Die and never sent it; a flight goal hearing it
+            // lets the aircraft fall (AircraftCrash.PilotDown, issue #26). A pilot who collapsed
+            // first was told Collapse then, and his flight goals are gone by now.
+            TellBrain(new Message(killer.HasValue ? FindByID(killer.Value) : null, Message.MessageTypes.Die, null));
 
             if (causeOfDeathToLog.HasValue)
             {
@@ -6370,14 +6375,7 @@ namespace UWGame.SimSide.Entities
             {
                 // set owner?
                 //PlaceEntity does a lot more than this...
-                // BASE: a pilot who dies in the air leaves an aircraft nothing moves; it falls
-                // (issue #26). Asked before the swap, which takes him out of the driver's seat.
-                Entity fallingAircraft = UWGame.SimSide.Vehicles.AircraftCrash.AircraftLosingItsPilot(this);
                 container.SwitchEntities(this, carcass);
-                if (fallingAircraft != null)
-                {
-                    UWGame.SimSide.Vehicles.AircraftCrash.Start(fallingAircraft);
-                }
             }
             else
             {
@@ -7628,6 +7626,9 @@ namespace UWGame.SimSide.Entities
 
                         if (collapseAndDie)
                         {
+                            // BASE: tell the goals before they are removed, so a flight goal can let
+                            // the aircraft fall (AircraftCrash.PilotDown, issue #26; Lars, PR #30).
+                            TellBrain(new Message(this, Message.MessageTypes.Collapse, null));
                             Intelligence.Brain.RemoveAllSubgoals();
 
                             // adding these goals makes death occur outside this loop.
@@ -8667,7 +8668,20 @@ namespace UWGame.SimSide.Entities
             }
         }
 
-
+        /// <summary>
+        /// BASE: passes <paramref name="msg"/> down this entity's goals (GoalThink.HandleMessage) without
+        /// SendMessage's cleanup of finished subgoals afterwards, which must not run in the middle of a
+        /// collapse or a Kill that a goal itself started. Nothing happens if the Brain is not online.
+        /// Used for Message.MessageTypes.Collapse and Die (AircraftCrash, issue #26).
+        /// </summary>
+        public void TellBrain(Message msg)
+        {
+            Intelligence intelligenceComponent;
+            if (Find(out intelligenceComponent) && intelligenceComponent.Brain != null)
+            {
+                intelligenceComponent.Brain.HandleMessage(msg);
+            }
+        }
 
         public bool SendMessage(Message msg)
         {

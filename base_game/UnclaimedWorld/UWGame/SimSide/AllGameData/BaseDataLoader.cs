@@ -1156,7 +1156,9 @@ public class BaseDataLoader : DataLoader
 			{
 				MaxAirSpeed = 180f,
 				MaxVerticalMoveSpeed = 90f
-			}
+			},
+			// BASE: what it falls on when its pilot collapses or dies in the air (AircraftCrash, issue #26).
+			BallisticLocomotorType = new BallisticLocomotorType()
 		};
 		entityType.ContainerType = new VehicleContainerType(8f)
 		{
@@ -1311,7 +1313,9 @@ public class BaseDataLoader : DataLoader
 			{
 				MaxAirSpeed = 180f,
 				MaxVerticalMoveSpeed = 90f
-			}
+			},
+			// BASE: what it falls on when its pilot collapses or dies in the air (AircraftCrash, issue #26).
+			BallisticLocomotorType = new BallisticLocomotorType()
 		};
 		entityType.ContainerType = new VehicleContainerType(14f)
 		{

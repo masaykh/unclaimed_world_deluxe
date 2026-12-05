@@ -665,6 +665,9 @@ public class GoalThink : CompositeGoal
 			}
 			case Message.MessageTypes.HitAndCollapse:
 			{
+				// BASE: tell the goals before they are removed, so a flight goal can let the aircraft
+				// fall (AircraftCrash.PilotDown, issue #26; Lars, PR #30).
+				ForwardMessageToFrontMostSubgoal(new Message(message.Sender, Message.MessageTypes.Collapse, null));
 				RemoveAllSubgoals();
 				OwnerID? ownerOfCarcass = (OwnerID?)message.OtherInfo;
 				Entity sender = message.Sender;
