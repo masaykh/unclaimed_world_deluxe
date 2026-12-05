@@ -25,17 +25,21 @@ public static class AircraftCrash
     /// <summary>Gravity for a falling aircraft, px/s². Arrows use 10; from cruise height that is a five-second fall.</summary>
     public const double FallGravity = 60.0;
 
-    /// <summary>Condition taken from each part of the aircraft at <see cref="ReferenceImpactSpeed"/>.</summary>
+    /// <summary>Condition damage at the reference impact, before the independent random multiplier.</summary>
     public const float AircraftDamageAtReferenceSpeed = 0.5f;
 
-    /// <summary>
-    /// Each living occupant takes this fraction of one random body part's full hit points, at
-    /// <see cref="ReferenceImpactSpeed"/>. A vital part brought low enough collapses him the usual way.
-    /// </summary>
+    /// <summary>Fraction of a body part's hit points lost at the reference impact, before random variation.</summary>
     public const float InjuryFractionAtReferenceSpeed = 0.6f;
 
-    /// <summary>The speed of a fall from about 120 px at <see cref="FallGravity"/>; damage scales linearly with it, capped at twice.</summary>
+    /// <summary>The speed of a fall from about 120 px at <see cref="FallGravity"/>.</summary>
     public const float ReferenceImpactSpeed = 120f;
+
+    // BASE: the model scale is 13.75 game units per metre (docs/modding.md). A half-metre
+    // stopping distance is an assumed crush/ground deformation, not a measured aircraft property.
+    private const float UnitsPerMetre = 13.75f;
+    private const float StandardGravity = 9.81f;
+    private const float StoppingDistanceMetres = 0.5f;
+    private const float EjectionThresholdG = 8f;
 
     /// <summary>True for the two messages that mean the pilot has stopped flying: Collapse and Die.</summary>
     public static bool IsPilotDown(Message message)
@@ -87,16 +91,15 @@ public static class AircraftCrash
         {
             return false;
         }
+
         if (locomotor.BallisticLocomotor == null)
         {
             if (aircraft.EntityType.LocomotorType?.BallisticLocomotorType == null)
             {
                 return false; // an aircraft type that defines no fall (a mod's) stays where it is, as before
             }
-            // A skimmer saved before its type had a BallisticLocomotorType was loaded without one
-            // (Locomotor saves whichever it holds), so it is made here, once.
-            locomotor.BallisticLocomotor = new BallisticLocomotor(locomotor);
         }
+
         Vector3 velocity = new Vector3(aircraft.FacingNormal.X, aircraft.FacingNormal.Y, 0f) * locomotor.MoveSpeed;
         locomotor.MoveSpeed = 0f;
         if (locomotor.VTOLLocomotor != null)
@@ -107,35 +110,87 @@ public static class AircraftCrash
         return true;
     }
 
-    /// <summary>How hard a fall at <paramref name="impactSpeed"/> hits, 0 to 2.</summary>
-    public static float Severity(float impactSpeed)
+    /// <summary>Approximate average vertical deceleration in standard g, assuming a half-metre stop.</summary>
+    public static float ImpactGForce(float impactSpeed)
     {
-        return MathHelper.Clamp(impactSpeed / ReferenceImpactSpeed, 0f, 2f);
+        float speedMetresPerSecond = MathHelper.Max(impactSpeed, 0f) / UnitsPerMetre;
+        return speedMetresPerSecond * speedMetresPerSecond / (2f * StoppingDistanceMetres * StandardGravity);
     }
 
-    /// <summary>The aircraft has hit the ground at <paramref name="impactSpeed"/> px/s.</summary>
+    /// <summary>Impact energy relative to the reference fall, capped at twice.</summary>
+    public static float Severity(float impactSpeed)
+    {
+        return MathHelper.Clamp(ImpactGForce(impactSpeed) / ImpactGForce(ReferenceImpactSpeed), 0f, 2f);
+    }
+
+    private static float RandomDamageFactor()
+    {
+        return 0.4f + 1.2f * (float)The.Sim.GameplayRandomGenerator.NextDouble("AircraftCrash");
+    }
+
+    /// <summary>The aircraft has hit the ground at vertical speed <paramref name="impactSpeed"/> in px/s.</summary>
     public static void Impact(Entity aircraft, float impactSpeed)
     {
+        // BASE: horizontal speed is not accounted for; revisit impact damage when sliding is implemented.
+        float gForce = ImpactGForce(impactSpeed);
         float severity = Severity(impactSpeed);
         if (severity <= 0f)
         {
             return;
         }
-        // The occupants first: damaging the aircraft can destroy it, and that ejects them.
-        List<Entity> occupants = new List<Entity>();
-        aircraft.Contains?.IterateContained(e => occupants.Add(e));
-        foreach (Entity occupant in occupants)
+
+        // BASE: copy first; ejection and damage can remove entities from the container.
+        List<Entity> contents = new List<Entity>();
+        aircraft.Contains?.IterateContained(e => contents.Add(e));
+        float ejectionChance = MathHelper.Clamp((gForce - EjectionThresholdG) / 25f, 0f, 0.8f);
+        float injuryChance = MathHelper.Clamp(gForce / 20f, 0f, 0.95f);
+        foreach (Entity contained in contents)
         {
-            if (occupant.IsDead || occupant.Body == null)
+            if (ejectionChance > 0f && The.Sim.GameplayRandomGenerator.NextDouble("AircraftCrash") < ejectionChance)
             {
-                continue;
+                if (!aircraft.Contains.Uncontain(contained))
+                {
+                    aircraft.DebugLog.Add($"Aircraft crash could not eject entity {contained.ID}.");
+                }
             }
-            BodyPart part = occupant.Body.GetRandomBodyPartToHit(BodyPart.AttackDirection.Front);
-            if (part != null)
+
+            if (contained.Body != null && !contained.IsDead)
             {
-                part.DoDamage(InjuryFractionAtReferenceSpeed * severity * part.MaxHitpoints);
+                if (The.Sim.GameplayRandomGenerator.NextDouble("AircraftCrash") < injuryChance)
+                {
+                    BodyPart part = contained.Body.GetRandomBodyPartToHit(BodyPart.AttackDirection.Front);
+                    if (part != null)
+                    {
+                        part.DoDamage(InjuryFractionAtReferenceSpeed * severity * RandomDamageFactor() * part.MaxHitpoints);
+                    }
+                }
+            }
+            else if (contained.Body == null && contained.Item != null)
+            {
+                contained.DoDamage(AircraftDamageAtReferenceSpeed * severity * RandomDamageFactor());
             }
         }
-        aircraft.DoDamage(AircraftDamageAtReferenceSpeed * severity);
+
+        // Entity.DoDamage applies the same amount to every part; roll separately for each leaf.
+        DamageAircraft(aircraft, AircraftDamageAtReferenceSpeed * severity);
+    }
+
+    private static void DamageAircraft(Entity aircraft, float damage)
+    {
+        if (aircraft.Parts == null)
+        {
+            aircraft.DoDamage(damage * RandomDamageFactor());
+            return;
+        }
+
+        if (aircraft.IsCompositeRoot)
+        {
+            aircraft.NonLivingEntity.DoIntegrityDamage(damage * RandomDamageFactor());
+        }
+        for (int i = aircraft.Parts.Count - 1; i >= 0; i--)
+        {
+            DamageAircraft(aircraft.Parts[i], damage);
+        }
+        aircraft.NonLivingEntity.ComputeConditionOfComposite();
     }
 }

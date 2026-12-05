@@ -1,8 +1,8 @@
+using Kensei.Dev;
+using Microsoft.Xna.Framework;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Kensei.Dev;
-using Microsoft.Xna.Framework;
 using UWGame.SimSide.AI.Goals;
 using UWGame.SimSide.Allegiances;
 using UWGame.SimSide.Allegiances.Statistics;
@@ -12,6 +12,7 @@ using UWGame.SimSide.Entities.Biological;
 using UWGame.SimSide.Entities.Body;
 using UWGame.SimSide.Entities.Containers;
 using UWGame.SimSide.Entities.Containers.Components;
+using UWGame.SimSide.Entities.Owners;
 using UWGame.SimSide.Expeditions;
 using UWGame.SimSide.InGameEvents;
 using UWGame.SimSide.Maps;
@@ -3653,6 +3654,8 @@ public class PlaceGameEntities
         entity.Item.Ammunition.NoOfRounds = 1;
         entity2 = new Entity(GameData.Instance.AllEntityTypes["item:gunpowderRifle"]);
         AddColonyItem(entity2, new Point(5, 5));
+
+        AddFinishedStructure("structure:sensor", new Point(5, 10), expedition);
 
         // why does it have Intelligence, and allegiance..?
         AddColonyVehicle(new Entity(GameData.Instance.AllEntityTypes["entity:skimmer"]), new Point(5, 6));

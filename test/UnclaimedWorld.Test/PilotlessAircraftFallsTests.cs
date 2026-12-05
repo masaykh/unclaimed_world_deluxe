@@ -208,6 +208,7 @@ public sealed class PilotlessAircraftFallsTests
     public void AHarderLandingDoesMoreDamageUpToALimit()
     {
         Assert.AreEqual(0f, AircraftCrash.Severity(0f), "set down, not crashed");
+        Assert.AreEqual(0.25f, AircraftCrash.Severity(0.5f * AircraftCrash.ReferenceImpactSpeed), 1e-6f);
         Assert.AreEqual(1f, AircraftCrash.Severity(AircraftCrash.ReferenceImpactSpeed), 1e-6f);
         Assert.AreEqual(2f, AircraftCrash.Severity(10f * AircraftCrash.ReferenceImpactSpeed), "capped");
     }
