@@ -231,7 +231,7 @@ namespace UWGame.SimSide.Entities.Locomotors
                     // NEW: only a surviving aircraft with sufficient horizontal speed can slide.
                     if (Entity.FindByID(Parent.Parent.EntityID) == Parent.Parent
                         && Parent.Parent.EntityType.LocomotorType.SlidingLocomotorType != null
-                        && horizontalVelocity.Length() >= UWGame.SimSide.Vehicles.AircraftCrash.MinimumSlideSpeed)
+                        && horizontalVelocity.Length() >= GameData.Instance.Constants.AircraftCrash.MinimumSlideSpeed)
                     {
                         Parent.StartMoving(Locomotor.Mode.Sliding, horizontalVelocity);
                         return;

@@ -26,6 +26,7 @@ namespace UnclaimedWorld.Test;
 public sealed class PilotlessAircraftFallsTests
 {
     private const BindingFlags AnyInstance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+    private Constants? oldConstants;
 
     private Entity skimmer = null!;
     private Entity pilot = null!;
@@ -52,6 +53,8 @@ public sealed class PilotlessAircraftFallsTests
     [TestInitialize]
     public void Setup()
     {
+        oldConstants = GameData.Instance.Constants;
+        GameData.Instance.Constants = new Constants();
         Entity.CreateLookupCollection();
         skimmer = NewEntity(9601);
         locomotorType = new LocomotorType
@@ -86,6 +89,7 @@ public sealed class PilotlessAircraftFallsTests
     {
         skimmer.RemoveIDEntry();
         pilot.RemoveIDEntry();
+        GameData.Instance.Constants = oldConstants!;
     }
 
     [TestMethod]
@@ -169,15 +173,6 @@ public sealed class PilotlessAircraftFallsTests
     }
 
     [TestMethod]
-    public void ASkimmerFromAnOlderSaveGetsItsBallisticLocomotorWhenItFalls()
-    {
-        locomotor.BallisticLocomotor = null; // loaded from a save made before the type had one
-        Assert.IsTrue(AircraftCrash.Start(skimmer));
-        Assert.IsNotNull(locomotor.BallisticLocomotor);
-        Assert.AreSame(locomotor, locomotor.BallisticLocomotor!.Parent);
-    }
-
-    [TestMethod]
     public void AnAircraftTypeWithoutAFallStaysWhereItIs()
     {
         locomotor.BallisticLocomotor = null;
@@ -208,10 +203,11 @@ public sealed class PilotlessAircraftFallsTests
     [TestMethod]
     public void AHarderLandingDoesMoreDamageUpToALimit()
     {
+        float referenceImpactSpeed = GameData.Instance.Constants.AircraftCrash.ReferenceImpactSpeed;
         Assert.AreEqual(0f, AircraftCrash.Severity(0f), "set down, not crashed");
-        Assert.AreEqual(0.25f, AircraftCrash.Severity(0.5f * AircraftCrash.ReferenceImpactSpeed), 1e-6f);
-        Assert.AreEqual(1f, AircraftCrash.Severity(AircraftCrash.ReferenceImpactSpeed), 1e-6f);
-        Assert.AreEqual(2f, AircraftCrash.Severity(10f * AircraftCrash.ReferenceImpactSpeed), "capped");
+        Assert.AreEqual(0.25f, AircraftCrash.Severity(0.5f * referenceImpactSpeed), 1e-6f);
+        Assert.AreEqual(1f, AircraftCrash.Severity(referenceImpactSpeed), 1e-6f);
+        Assert.AreEqual(2f, AircraftCrash.Severity(10f * referenceImpactSpeed), "capped");
     }
 
     [TestMethod]

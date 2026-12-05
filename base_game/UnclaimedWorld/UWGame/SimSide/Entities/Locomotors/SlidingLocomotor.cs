@@ -39,8 +39,8 @@ namespace UWGame.SimSide.Entities.Locomotors
             velocity = horizontalVelocity;
             initialSpeed = speed;
             float sign = The.Sim.GameplayRandomGenerator.NextDouble("SlidingLocomotor") < 0.5 ? -1f : 1f;
-            timeToSuddenStop = (float)(-Math.Log(1.0 - The.Sim.GameplayRandomGenerator.NextDouble("SlidingLocomotor")) / AircraftCrash.SuddenSlideStopRate);
-            yawSpeed = sign * type.YawSpeed * initialSpeed / AircraftCrash.SlideYawReferenceSpeed;
+            timeToSuddenStop = (float)(-Math.Log(1.0 - The.Sim.GameplayRandomGenerator.NextDouble("SlidingLocomotor")) / GameData.Instance.Constants.AircraftCrash.SuddenSlideStopRate);
+            yawSpeed = sign * type.YawSpeed * initialSpeed / GameData.Instance.Constants.AircraftCrash.SlideYawReferenceSpeed;
             Parent.MoveSpeed = initialSpeed;
             Parent.CurrentMoveMode = Locomotor.Mode.Sliding;
         }
@@ -53,7 +53,7 @@ namespace UWGame.SimSide.Entities.Locomotors
                 return;
             }
             float speed = velocity.Length();
-            float deceleration = Parent.Parent.EntityType.LocomotorType.SlidingLocomotorType.Friction * AircraftCrash.GroundGravity;
+            float deceleration = Parent.Parent.EntityType.LocomotorType.SlidingLocomotorType.Friction * GameData.Instance.Constants.Physics.GravityInWorldCoordinateUnits;
             float movingTime = Math.Min(Math.Min(dt, speed / deceleration), timeToSuddenStop);
             bool suddenStop = timeToSuddenStop <= movingTime;
             timeToSuddenStop -= movingTime;
@@ -81,7 +81,7 @@ namespace UWGame.SimSide.Entities.Locomotors
             if (suddenStop)
             {
                 float sign = yawSpeed < 0f ? -1f : 1f;
-                Parent.Parent.SetRotationAndDir(Parent.Parent.Rotation + sign * AircraftCrash.SuddenStopYaw);
+                Parent.Parent.SetRotationAndDir(Parent.Parent.Rotation + sign * GameData.Instance.Constants.AircraftCrash.SuddenStopYaw);
             }
             if (suddenStop || nextSpeed <= 0f)
             {

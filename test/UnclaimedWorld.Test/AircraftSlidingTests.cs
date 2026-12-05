@@ -331,12 +331,12 @@ public sealed class AircraftSlidingTests
         SuddenStopAfter(100f);
         locomotor.UpdatePlaySite(Step(0.1));
         Assert.AreEqual(Locomotor.Mode.Sliding, locomotor.CurrentMoveMode);
-        Assert.AreEqual(100f + 2f - 0.5f * 0.5f * AircraftCrash.GroundGravity * 0.01f, aircraft.PlaySiteLocation.X, 0.001f);
+        Assert.AreEqual(100f + 2f - 0.5f * 0.5f * GameData.Instance.Constants.Physics.GravityInWorldCoordinateUnits * 0.01f, aircraft.PlaySiteLocation.X, 0.001f);
         Assert.IsGreaterThan(0f, Math.Abs(aircraft.Rotation));
         locomotor.UpdatePlaySite(Step(1));
         Assert.AreEqual(Locomotor.Mode.None, locomotor.CurrentMoveMode);
         Assert.AreEqual(0f, locomotor.MoveSpeed);
-        Assert.AreEqual(100f + 400f / (AircraftCrash.GroundGravity), aircraft.PlaySiteLocation.X, 0.01f);
+        Assert.AreEqual(100f + 400f / GameData.Instance.Constants.Physics.GravityInWorldCoordinateUnits, aircraft.PlaySiteLocation.X, 0.01f);
     }
 
     [TestMethod]
@@ -347,14 +347,14 @@ public sealed class AircraftSlidingTests
         locomotor.UpdatePlaySite(Step(1));
         Assert.AreEqual(Locomotor.Mode.None, locomotor.CurrentMoveMode);
         Assert.AreEqual(0f, locomotor.MoveSpeed);
-        Assert.IsGreaterThan(AircraftCrash.SuddenStopYaw, Math.Abs(aircraft.Rotation));
+        Assert.IsGreaterThan(GameData.Instance.Constants.AircraftCrash.SuddenStopYaw, Math.Abs(aircraft.Rotation));
         Assert.IsLessThan(102f, aircraft.PlaySiteLocation.X);
     }
 
     [TestMethod]
     public void RandomStopsAreSometimesScheduledBeforeNaturalRest()
     {
-        float naturalDuration = 20f / (0.5f * AircraftCrash.GroundGravity);
+        float naturalDuration = 20f / (0.5f * GameData.Instance.Constants.Physics.GravityInWorldCoordinateUnits);
         var field = typeof(SlidingLocomotor).GetField("timeToSuddenStop", AnyInstance)!;
         int early = 0, natural = 0;
         for (int i = 0; i < 200; i++)
@@ -375,7 +375,7 @@ public sealed class AircraftSlidingTests
         locomotor.UpdatePlaySite(Step(0.2));
         Assert.AreEqual(101f, aircraft.PlaySiteLocation.X, 0.001f);
         Assert.AreEqual(Locomotor.Mode.None, locomotor.CurrentMoveMode);
-        Assert.IsGreaterThan(AircraftCrash.SuddenStopYaw, Math.Abs(aircraft.Rotation));
+        Assert.IsGreaterThan(GameData.Instance.Constants.AircraftCrash.SuddenStopYaw, Math.Abs(aircraft.Rotation));
     }
 
     [TestMethod]
@@ -410,6 +410,6 @@ public sealed class AircraftSlidingTests
         Assert.AreEqual(Locomotor.Mode.Sliding, locomotor.CurrentMoveMode);
         locomotor.UpdatePlaySite(Step(0.1));
         Assert.AreEqual(Locomotor.Mode.None, locomotor.CurrentMoveMode);
-        Assert.IsGreaterThan(AircraftCrash.SuddenStopYaw, Math.Abs(aircraft.Rotation));
+        Assert.IsGreaterThan(GameData.Instance.Constants.AircraftCrash.SuddenStopYaw, Math.Abs(aircraft.Rotation));
     }
 }

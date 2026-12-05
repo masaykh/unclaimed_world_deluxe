@@ -1,10 +1,12 @@
 using System;
 using Microsoft.Xna.Framework;
 using UWGame.SimSide.AllGameData.Constants;
+using UWGame.SimSide.ConstantsComponents;
 using UWGame.SimSide.Entities;
 using UWGame.SimSide.XmlCollections;
 
-namespace UWGame.SimSide;
+namespace UWGame.SimSide
+{
 
 public class Constants : IGameDataObject
 {
@@ -162,6 +164,10 @@ public class Constants : IGameDataObject
 
 	public PhysicalWork PhysicalWork = new PhysicalWork();
 
+	public Physics Physics = new Physics();
+
+	public AircraftCrash AircraftCrash = new AircraftCrash();
+
 	public float DefaultDistanceToAlwaysDetectHiddenEntities = 48f;
 
 	public float DefaultDistanceToAlwaysDetectResources = 28f;
@@ -276,5 +282,48 @@ public class Constants : IGameDataObject
 
 	public void PostDataCompleteInitialize()
 	{
+	}
+}
+}
+
+namespace UWGame.SimSide.ConstantsComponents
+{
+	public class Physics
+	{
+		// BASE: the model scale is 13.75 world coordinate units per metre (docs/modding.md).
+		public float WorldCoordinateUnitsPerMetre = 13.75f;
+
+		/// <summary>
+		/// The exoplanet has the same gravity as Earth...
+		/// </summary>
+		public float StandardGravity = 9.81f;
+
+		public float GravityInWorldCoordinateUnits => StandardGravity * WorldCoordinateUnitsPerMetre;
+
+		// A half-metre stopping distance is an assumed crush/ground deformation, not a measured aircraft property.
+		public float StoppingDistanceMetres = 0.5f;
+	}
+
+	public class AircraftCrash
+	{
+        /// <summary>Gravity for a falling aircraft, world coordinate units/s². Arrows use 10; from cruise height that is a five-second fall.</summary>
+        public double FallGravity = 60.0;
+
+		/// <summary>Condition damage at the reference impact, before the independent random multiplier.</summary>
+		public float AircraftDamageAtReferenceSpeed = 0.5f;
+
+		/// <summary>Fraction of a body part's hit points lost at the reference impact, before random variation.</summary>
+		public float InjuryFractionAtReferenceSpeed = 0.6f;
+
+        /// <summary>The speed of a fall from about 120 world coordinate units at <see cref="FallGravity"/>.</summary>
+        public float ReferenceImpactSpeed = 120f;
+
+		public float EjectionThresholdG = 8f;
+
+		// NEW: common slide physics; friction and yaw response belong to the aircraft type.
+		public float MinimumSlideSpeed = 10f;
+		public float SlideYawReferenceSpeed = 100f;
+		public float SuddenSlideStopRate = 0.15f;
+		public float SuddenStopYaw = 0.55f;
 	}
 }

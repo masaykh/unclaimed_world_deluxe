@@ -20,6 +20,7 @@ public sealed class AircraftCrashImpactTests
 {
     private const BindingFlags AnyInstance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
     private Sim? oldSim;
+    private Constants? oldConstants;
     private Entity aircraft = null!;
     private Entity firstPart = null!;
     private Entity secondPart = null!;
@@ -55,6 +56,8 @@ public sealed class AircraftCrashImpactTests
     public void Setup()
     {
         oldSim = The.Sim;
+        oldConstants = GameData.Instance.Constants;
+        GameData.Instance.Constants = new Constants();
         The.Sim = (Sim)RuntimeHelpers.GetUninitializedObject(typeof(Sim));
         typeof(Sim).GetField("gameplayRandomGenerator", AnyInstance)!.SetValue(The.Sim, new RandomGenerator(1, RandomGenerator.GeneratorType.Sim));
         var controller = (Controller)RuntimeHelpers.GetUninitializedObject(typeof(Controller));
@@ -74,7 +77,11 @@ public sealed class AircraftCrashImpactTests
     }
 
     [TestCleanup]
-    public void Cleanup() => The.Sim = oldSim!;
+    public void Cleanup()
+    {
+        The.Sim = oldSim!;
+        GameData.Instance.Constants = oldConstants!;
+    }
 
     [TestMethod]
     public void ImpactGUsesStoppingDistanceAndRealWorldGravity()

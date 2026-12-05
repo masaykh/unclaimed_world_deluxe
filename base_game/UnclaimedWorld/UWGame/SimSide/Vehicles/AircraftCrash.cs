@@ -22,32 +22,6 @@ namespace UWGame.SimSide.Vehicles;
 /// </summary>
 public static class AircraftCrash
 {
-    /// <summary>Gravity for a falling aircraft, px/s². Arrows use 10; from cruise height that is a five-second fall.</summary>
-    public const double FallGravity = 60.0;
-
-    /// <summary>Condition damage at the reference impact, before the independent random multiplier.</summary>
-    public const float AircraftDamageAtReferenceSpeed = 0.5f;
-
-    /// <summary>Fraction of a body part's hit points lost at the reference impact, before random variation.</summary>
-    public const float InjuryFractionAtReferenceSpeed = 0.6f;
-
-    /// <summary>The speed of a fall from about 120 px at <see cref="FallGravity"/>.</summary>
-    public const float ReferenceImpactSpeed = 120f;
-
-    // BASE: the model scale is 13.75 game units per metre (docs/modding.md). A half-metre
-    // stopping distance is an assumed crush/ground deformation, not a measured aircraft property.
-    private const float UnitsPerMetre = 13.75f;
-    private const float StandardGravity = 9.81f;
-    private const float StoppingDistanceMetres = 0.5f;
-    private const float EjectionThresholdG = 8f;
-
-    // NEW: common slide physics; friction and yaw response belong to the aircraft type.
-    public const float MinimumSlideSpeed = 10f;
-    public const float GroundGravity = StandardGravity * UnitsPerMetre;
-    public const float SlideYawReferenceSpeed = 100f;
-    public const float SuddenSlideStopRate = 0.15f;
-    public const float SuddenStopYaw = 0.55f;
-
     // NEW: visual estimates, not measured soil physics; impact scales with vertical energy,
     // sliding with frictional work per second. Terrain moisture suppresses both.
     public static float ImpactDustIntensity(float verticalSpeed, float dustFactor)
@@ -57,7 +31,7 @@ public static class AircraftCrash
 
     public static float SlidingDustIntensity(float speed, float friction, float dustFactor)
     {
-        return MathHelper.Clamp(speed * friction / (0.5f * ReferenceImpactSpeed), 0f, 1f)
+        return MathHelper.Clamp(speed * friction / (0.5f * GameData.Instance.Constants.AircraftCrash.ReferenceImpactSpeed), 0f, 1f)
             * MathHelper.Clamp(dustFactor, 0f, 1f);
     }
 
@@ -127,21 +101,22 @@ public static class AircraftCrash
         {
             locomotor.VTOLLocomotor.VerticalSpeed = 0f; // the flight goals' climb is not the fall's
         }
-        locomotor.BallisticLocomotor.Drop(velocity, FallGravity);
+        locomotor.BallisticLocomotor.Drop(velocity, GameData.Instance.Constants.AircraftCrash.FallGravity);
         return true;
     }
 
     /// <summary>Approximate average vertical deceleration in standard g, assuming a half-metre stop.</summary>
     public static float ImpactGForce(float impactSpeed)
     {
-        float speedMetresPerSecond = MathHelper.Max(impactSpeed, 0f) / UnitsPerMetre;
-        return speedMetresPerSecond * speedMetresPerSecond / (2f * StoppingDistanceMetres * StandardGravity);
+        var physics = GameData.Instance.Constants.Physics;
+        float speedMetresPerSecond = MathHelper.Max(impactSpeed, 0f) / physics.WorldCoordinateUnitsPerMetre;
+        return speedMetresPerSecond * speedMetresPerSecond / (2f * physics.StoppingDistanceMetres * physics.StandardGravity);
     }
 
     /// <summary>Impact energy relative to the reference fall, capped at twice.</summary>
     public static float Severity(float impactSpeed)
     {
-        return MathHelper.Clamp(ImpactGForce(impactSpeed) / ImpactGForce(ReferenceImpactSpeed), 0f, 2f);
+        return MathHelper.Clamp(ImpactGForce(impactSpeed) / ImpactGForce(GameData.Instance.Constants.AircraftCrash.ReferenceImpactSpeed), 0f, 2f);
     }
 
     private static float RandomDamageFactor()
@@ -163,7 +138,7 @@ public static class AircraftCrash
         // BASE: copy first; ejection and damage can remove entities from the container.
         List<Entity> contents = new List<Entity>();
         aircraft.Contains?.IterateContained(e => contents.Add(e));
-        float ejectionChance = MathHelper.Clamp((gForce - EjectionThresholdG) / 25f, 0f, 0.8f);
+        float ejectionChance = MathHelper.Clamp((gForce - GameData.Instance.Constants.AircraftCrash.EjectionThresholdG) / 25f, 0f, 0.8f);
         float injuryChance = MathHelper.Clamp(gForce / 20f, 0f, 0.95f);
         foreach (Entity contained in contents)
         {
@@ -182,18 +157,18 @@ public static class AircraftCrash
                     BodyPart part = contained.Body.GetRandomBodyPartToHit(BodyPart.AttackDirection.Front);
                     if (part != null)
                     {
-                        part.DoDamage(InjuryFractionAtReferenceSpeed * severity * RandomDamageFactor() * part.MaxHitpoints);
+                        part.DoDamage(GameData.Instance.Constants.AircraftCrash.InjuryFractionAtReferenceSpeed * severity * RandomDamageFactor() * part.MaxHitpoints);
                     }
                 }
             }
             else if (contained.Body == null && contained.Item != null)
             {
-                contained.DoDamage(AircraftDamageAtReferenceSpeed * severity * RandomDamageFactor());
+                contained.DoDamage(GameData.Instance.Constants.AircraftCrash.AircraftDamageAtReferenceSpeed * severity * RandomDamageFactor());
             }
         }
 
         // Entity.DoDamage applies the same amount to every part; roll separately for each leaf.
-        DamageAircraft(aircraft, AircraftDamageAtReferenceSpeed * severity);
+        DamageAircraft(aircraft, GameData.Instance.Constants.AircraftCrash.AircraftDamageAtReferenceSpeed * severity);
     }
 
     private static void DamageAircraft(Entity aircraft, float damage)
