@@ -20,6 +20,7 @@ using UWGame.ClientSide.Log;
 using UWGame.ClientSide.Particles;
 using UWGame.ClientSide.Renderables;
 using UWGame.Control;
+using UWGame.Control.Commands;
 using UWGame.Control.Replays;
 using UWGame.SimSide.AI;
 using UWGame.SimSide.AI.Goals;
@@ -60,6 +61,23 @@ using UWGame.SimSide.Vehicles;
 
 namespace UWGame.SimSide;
 
+/// <summary>should someday encompass all the Sim side classes and manages thier updates and such
+/// It includes the Map 
+/// The entities
+/// anything that evaluates
+/// jobs
+/// AI
+/// anything that thinks
+/// Client side objects are freely accessible and writable from classes on SimSide. SimSide classes are responsible for constructing and monitoring client classes, and ensuring they really exist. Client class is still responsible for giving client classes an update timeslice.    
+/// 
+///if the gameclient is missing or disabled, the simulation
+// will operate unaltered. This is called playing "headless"
+// Renderable gets updated in a separate block in the game main loop, after the simulation tick
+// also, the refresh rate of the client (Renderables...) may be different from the simulation
+// Entities and their components are considered SIMULATION side, and Renderable types are CLIENT side
+// These should always stay decoupled. Simulation is read-only to the client, and client is write-only to simulation
+// MLo
+/// </summary>
 public class Sim : GameScreen, ISnapshot
 {
 	public enum SerializeMode
@@ -200,6 +218,9 @@ public class Sim : GameScreen, ISnapshot
 	private Regulator performanceRegulator;
 
 	public GameTime GameTime = new GameTime();
+
+	// NEW: scoped to this run; pending debug commands are not part of a save game.
+	internal readonly DebugScenarioCommandQueue DebugScenarioCommands = new DebugScenarioCommandQueue();
 
 	private TimeSpan totalUnPausedGameTime;
 
@@ -651,6 +672,8 @@ public class Sim : GameScreen, ISnapshot
 		TriggerSystem = (TriggerSystem)sn.DoISnapshot(TriggerSystem);
 		sn.Ignore(WaitingAgents);
 		sn.Ignore(GameTime);
+		// NEW: scheduled debug commands belong to the live run, not its snapshot.
+		sn.Ignore(DebugScenarioCommands);
 		sn.Ignore(fixedStep);
 		sn.Ignore(baseDataLoader);
 		sn.Ignore(queueState);

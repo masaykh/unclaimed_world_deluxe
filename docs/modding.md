@@ -352,6 +352,33 @@ For a mod: code called from `Sim` (entities, goals, systems) runs once per step,
 drawn frame, and sees the frame's time. A constant you add per update is now per 1/60 s — but
 multiply by the elapsed time anyway, so it also holds with the setting `OFF`.
 
+### Scheduling commands in debug scenarios
+
+A registered debug scenario's setup method in `PlaceGameEntities` can schedule an existing command,
+for example:
+
+```csharp
+QueueDebugScenarioCommand(10.0, new UWGame.SimSide.Commands.SetGameSpeed(Speeds.TwiceNormal));
+```
+
+This private helper is only permitted while the selected debug scenario is being initialized. It
+cannot queue commands in ordinary games, the map editor, or after scenario setup. `VehicleTest`
+queues a 3×3 stockpile at the starting edge, one third of the map height away, at zero seconds; it
+also queues `Kill` for its colonist at ten seconds. `Kill` derives from `DebugScenarioCommand`,
+which refuses to execute outside a new debug scenario, including when a replay invokes it.
+
+The time is absolute **unpaused simulation seconds** since the start of the run, not wall-clock
+seconds. Zero runs on the first controller frame after loading. Commands run on the first controller
+frame at or after their time, before that frame advances the simulation; a frame may contain several
+simulation steps, so execution is not necessarily at the exact step or second. Equal-time commands
+run in the order queued. A paused simulation's clock does not advance, so a later command cannot
+resume it by itself.
+
+Commands use `Controller.StoreAndExecuteCommand` and are recorded when recording is enabled.
+Command and hybrid replays execute their recorded commands instead of the scenario queue; interface
+replays run the queue again. The queue belongs to the current run and is **not saved**: loading a
+save discards pending scenario commands, including the automatic reload after an in-game SAVE.
+
 ## SCOUT and EXAMINE end
 
 *"Currently SCOUT and EXAMINE commands are endless, is there reason for them to be endless?"*

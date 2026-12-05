@@ -41,9 +41,16 @@ namespace UWGame.Control.Commands;
 [XmlInclude(typeof(SetAutoclaimCampKills))]
 [XmlInclude(typeof(SetRefusesArmour))]
 [XmlInclude(typeof(AddCredits))]
+// NEW: debug scenario commands must also round-trip through recorded replays.
+[XmlInclude(typeof(Kill))]
 public abstract class Command
 {
 	public int frameCalled;
 
-	public abstract void Execute(bool giveClientFeedback = true);
+
+    /// <summary>
+    /// don't call directly - use StoreAndExecuteCommand
+    /// </summary>
+    /// <param name="giveClientFeedback"></param>
+    public abstract void Execute(bool giveClientFeedback = true);
 }

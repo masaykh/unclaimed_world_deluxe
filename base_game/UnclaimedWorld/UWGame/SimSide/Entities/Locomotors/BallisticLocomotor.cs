@@ -221,11 +221,13 @@ namespace UWGame.SimSide.Entities.Locomotors
                     float impactSpeed = -velocity.Z;
                     Vector2 horizontalVelocity = new Vector2(velocity.X, velocity.Y);
                     velocity = Vector3.Zero;
+
                     // NEW: impact dust is independent of rotor wash and survives aircraft destruction.
                     float dustFactor = The.Map.GetTile(Parent.Parent.MapPosition.Value).GetDustFactor();
                     float intensity = UWGame.SimSide.Vehicles.AircraftCrash.ImpactDustIntensity(impactSpeed, dustFactor);
                     The.Client.ParticleManager.AddAircraftImpactDust(Parent.Parent.PlaySiteLocation, intensity);
                     UWGame.SimSide.Vehicles.AircraftCrash.Impact(Parent.Parent, impactSpeed);
+
                     // NEW: only a surviving aircraft with sufficient horizontal speed can slide.
                     if (Entity.FindByID(Parent.Parent.EntityID) == Parent.Parent
                         && Parent.Parent.EntityType.LocomotorType.SlidingLocomotorType != null

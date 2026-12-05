@@ -416,6 +416,19 @@ public class Controller : DrawableGameComponent
 		return false;
 	}
 
+	// NEW: command and hybrid replays already contain the commands recorded during the run.
+	private void DispatchDebugScenarioCommands()
+	{
+		Sim sim = The.Sim;
+		if (sim != null && sim.startGameMode == Sim.StartGameMode.DebugNewGame && The.LoadScreen.IsLoadFinished && (!replayer.IsPlaying || replayer.Mode == Replayer.ReplayingMode.InterfaceMode))
+		{
+			while (The.Sim == sim && !sim.IsGameOver && sim.DebugScenarioCommands.TryDequeue(sim.TotalUnPausedGameTime, out Command command))
+			{
+				StoreAndExecuteCommand(command);
+			}
+		}
+	}
+
 	public override void Update(GameTime gameTime)
 	{
 		if (Monitor.TryEnter(UpdateScreensLock))
@@ -429,6 +442,8 @@ public class Controller : DrawableGameComponent
 				{
 					inputManager.Update(gameTime, Game.IsActive);
 					replayer.Update();
+					// NEW: dispatch at the replay command boundary, before screens advance the simulation.
+					DispatchDebugScenarioCommands();
 					screensToUpdate.Clear();
 					foreach (GameScreen screen in screens)
 					{

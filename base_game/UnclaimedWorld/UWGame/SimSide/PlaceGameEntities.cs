@@ -3,10 +3,12 @@ using Microsoft.Xna.Framework;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Command = UWGame.Control.Commands.Command;
 using UWGame.SimSide.AI.Goals;
 using UWGame.SimSide.Allegiances;
 using UWGame.SimSide.Allegiances.Statistics;
 using UWGame.SimSide.Buildings;
+using UWGame.SimSide.Commands;
 using UWGame.SimSide.Entities;
 using UWGame.SimSide.Entities.Biological;
 using UWGame.SimSide.Entities.Body;
@@ -129,6 +131,10 @@ public class PlaceGameEntities
 	}
 
 	private static Dictionary<DebugScenarios, Tuple<StartDebugScenarioParams, LoadDebugScenario>> loadScenarioFunctions;
+
+	// NEW: only the thread executing a registered debug scenario may queue its commands.
+	[ThreadStatic]
+	private static Sim debugScenarioBeingInitialized;
 
 	private static DebugScenarios GetDefaultScenario()
 	{
@@ -274,6 +280,25 @@ public class PlaceGameEntities
 		AddScenario(DebugScenarios.PeatTest, "Nanomap", PeatTest);
 	}
 
+	/// <summary>
+	/// NEW: queue a command during registered debug scenario setup at an absolute unpaused
+	/// simulation time, in seconds since the run started. It runs at the first controller frame
+	/// at or after that time, in insertion order for equal times. Pending commands are not saved.
+	/// Command-mode replays use recorded commands; interface-mode replays run the queue again.
+	/// </summary>
+	private static void QueueDebugScenarioCommand(double seconds, Command command)
+	{
+		if (debugScenarioBeingInitialized == null || debugScenarioBeingInitialized != The.Sim || debugScenarioBeingInitialized.startGameMode != Sim.StartGameMode.DebugNewGame)
+		{
+			throw new InvalidOperationException("Commands can only be queued while setting up a debug scenario.");
+		}
+		if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds < 0)
+		{
+			throw new ArgumentOutOfRangeException(nameof(seconds));
+		}
+		debugScenarioBeingInitialized.DebugScenarioCommands.Enqueue(TimeSpan.FromSeconds(seconds), command);
+	}
+
 	private static void AddScenario(DebugScenarios key, string map, LoadDebugScenario placeMethod)
 	{
 		StartDebugScenarioParams item = new StartDebugScenarioParams
@@ -286,6 +311,13 @@ public class PlaceGameEntities
 
 	public static void BeginRun(DebugScenarios scenarioToRun)
 	{
+		// NEW: this entry point must not turn a normal game or editor into a debug scenario.
+		Sim sim = The.Sim;
+		if (sim == null || sim.startGameMode != Sim.StartGameMode.DebugNewGame ||
+			sim.StartGameParams?.StartDebugScenarioParams?.ScenarioKey != scenarioToRun || debugScenarioBeingInitialized != null)
+		{
+			throw new InvalidOperationException("A debug scenario can only be initialized for its own debug game.");
+		}
 		// PORT DIAGNOSTIC. A debug scenario's tile coordinates are hard-coded and its map is
 		// chosen in the table above, so the two can disagree - and when they do, the failure is a
 		// bare IndexOutOfRangeException inside MapManager.GetTile, which does not say which
@@ -297,7 +329,15 @@ public class PlaceGameEntities
 		// folders that had been renamed.
 		try
 		{
-			loadScenarioFunctions[scenarioToRun].Item2();
+			debugScenarioBeingInitialized = sim;
+			try
+			{
+				loadScenarioFunctions[scenarioToRun].Item2();
+			}
+			finally
+			{
+				debugScenarioBeingInitialized = null;
+			}
 		}
 		catch (Exception ex)
 		{
@@ -3636,10 +3676,13 @@ public class PlaceGameEntities
 
 	public static void VehicleTest()
 	{
-        The.MapUI.ZoomToMapPosition(5, 2);
-        Expedition expedition = new Expedition(The.Sim.PlaySite.PlayerAllegiance, "Start", "Start", MapManager.TileToWorldPos(new Point(5, 5)));
-        PlacePerson("Ward", "Conlan", Reproduction.Male, new Point(5, 1), Color.White, 52f, noSkills: false, "blue1", expedition).SetRotationAndDir(-(float)Math.PI / 2f);
-        ////PlacePerson("Ines", "Conlan", Reproduction.Female, new Point(5, 5), Color.White, 38f, noSkills: false, "blue1", expedition);
+		The.MapUI.ZoomToMapPosition(5, 2);
+		Expedition expedition = new Expedition(The.Sim.PlaySite.PlayerAllegiance, "Start", "Start", MapManager.TileToWorldPos(new Point(5, 5)));
+		// NEW: create a distant stockpile and kill the pilot after ten simulation seconds.
+		Entity colonist = PlacePerson("Ward", "Conlan", Reproduction.Male, new Point(5, 4), Color.White, 52f, noSkills: false, "blue1", expedition);
+		colonist.SetRotationAndDir(-(float)Math.PI / 2f);
+		QueueVehicleTestCommands(expedition.OwnedEntities.ID, colonist.ID, The.Map.mapTileHeight);
+		////PlacePerson("Ines", "Conlan", Reproduction.Female, new Point(5, 5), Color.White, 38f, noSkills: false, "blue1", expedition);
 
         AddColonyItem("item:sentryWeaponMount", new Point(6, 2));
 
@@ -3666,6 +3709,31 @@ public class PlaceGameEntities
 
         // why does it have Intelligence, and allegiance..?
         AddColonyVehicle(new Entity(GameData.Instance.AllEntityTypes["entity:skimmer"]), new Point(5, 6));
+    }
+
+    // NEW: run the stockpile before simulation starts and kill the colonist after ten seconds.
+    private static void QueueVehicleTestCommands(EntityGroupID owner, EntityID colonist, int mapHeight)
+    {
+        QueueDebugScenarioCommand(0, CreateStockpile(owner, new Point(5, mapHeight / 6)));
+        QueueDebugScenarioCommand(25, new Kill(colonist));
+    }
+
+    private static CreateStockpile CreateStockpile(EntityGroupID owner, Point start)
+    {
+        List<TilePos> tiles = new List<TilePos>();
+        for (int x = start.X; x < start.X + 3; x++)
+        {
+            for (int y = start.Y; y < start.Y + 3; y++)
+            {
+                tiles.Add(new TilePos(x, y));
+            }
+        }
+        return new CreateStockpile
+        {
+            EntityGroupID = (long)owner,
+            ZoneCommand = new ZoneCommand(tiles, start),
+            TypeOfStockpile = Stockpile.TypesOfStockpiles.Normal
+        };
     }
 
     /// <summary>
