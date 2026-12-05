@@ -116,6 +116,13 @@ namespace UWGame.SimSide.AI.Goals
 
         public override bool HandleMessage(Message message)
         {
+            // BASE: before the subgoals, which may consume it: a pilot who collapses or dies
+            // (Collapse, Die) partway up lets the aircraft fall (AircraftCrash.PilotDown, issue #26).
+            if (AircraftCrash.PilotDown(entity, message))
+            {
+                return false; // not consumed: GoalThink still has to react
+            }
+
             if (ForwardMessageToFrontMostSubgoal(message))
             {
                 return true;
