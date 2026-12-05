@@ -134,6 +134,16 @@ namespace UWGame.SimSide.AI.Goals
         {
             return false;
         }
+
+        /// <summary>
+        /// BASE: a pilot who collapses or dies (Collapse, Die) lets the aircraft fall
+        /// (AircraftCrash.PilotDown, issue #26). Not consumed: GoalThink still has to react.
+        /// </summary>
+        public override bool HandleMessage(Message message)
+        {
+            AircraftCrash.PilotDown(entity, message);
+            return false;
+        }
         protected override void Activate()
         {
             if (!entity.GetDrivenVehicle(out Aircraft))
