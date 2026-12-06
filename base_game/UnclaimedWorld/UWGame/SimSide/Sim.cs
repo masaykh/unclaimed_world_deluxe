@@ -171,27 +171,45 @@ public class Sim : GameScreen, ISnapshot
 
 	public const int HasNoLimitValue = -1;
 
-	public List<EntityID> AllStructures = new List<EntityID>();
+    /// <summary>
+    /// move these to Site???
+    /// </summary>    
+    public List<EntityID> AllStructures = new List<EntityID>();
 
 	public List<EntityID> AllTerrainEntities = new List<EntityID>();
 
 	public List<string> DebugAttackLog = new List<string>();
 
-	public Dictionary<ResourceType, Tuple<NoiseParams, SimplexNoise>> ResourceNoiseSeeds;
+    /// <summary>
+    /// these values are saved for debugging purposes, nothing else...
+    /// </summary>
+    public Dictionary<ResourceType, Tuple<NoiseParams, SimplexNoise>> ResourceNoiseSeeds;
 
-	public Site PlaySite;
+    /// <summary>
+    /// The site for the local map. a cached reference to the single Site in World that has IsPlaySite set to true
+    /// </summary>
+    public Site PlaySite;
 
 	private SiteID snapshotPlaySite;
 
-	public World World;
+    /// <summary>
+    /// The currently simulated world.
+    /// </summary>
+    public World World;
 
 	public Dictionary<ProcessJob, List<GoalDoProduceAtomic>> ProductionJobsRequiringEnergy = new Dictionary<ProcessJob, List<GoalDoProduceAtomic>>();
 
 	public CycleManager CycleManager;
 
-	private SleepyUpdater<Entity> entities;
+    /// <summary>
+    /// this should do everything, playsite and othersite, agents, degrading etc.
+    /// </summary>
+    private SleepyUpdater<Entity> entities;
 
-	private List<EntityID> snapshotEntities;
+    /// <summary>
+    /// holds non-sleeping entities when snapshotting
+    /// </summary>
+    private List<EntityID> snapshotEntities;
 
 	private static Collections CollectionOfCollections = new Collections();
 
@@ -201,7 +219,14 @@ public class Sim : GameScreen, ISnapshot
 
 	public const double LeisurePhaseStarts = 0.615;
 
-	public Dictionary<EntityID, Dictionary<EntityID, Vector3>> MeleeAttackers = new Dictionary<EntityID, Dictionary<EntityID, Vector3>>();
+    /// <summary>
+    /// Who are currently attacking this entity?
+    /// use this list to disperse/find spots for attackers...
+    /// 
+    /// This list does not belong in Entity, because it does not depend on the entity being still alive.
+    /// It also does not belong in MemoryFact, since it is shared by all allegiances.
+    /// </summary> 
+    public Dictionary<EntityID, Dictionary<EntityID, Vector3>> MeleeAttackers = new Dictionary<EntityID, Dictionary<EntityID, Vector3>>();
 
 	public EngineMode Mode;
 
@@ -256,17 +281,35 @@ public class Sim : GameScreen, ISnapshot
 
 	private DataLoader scenarioDataLoader;
 
-	private QUEUESTATE queueState;
+    /// <summary>       
+    /// data priority: base data - mods - map - scenario 
+    /// load base data first, then mods, then map, then scenario - overwrite keys/delete them
+    /// </summary>
+    /// <returns></returns>
+    private QUEUESTATE queueState;
 
-	private Thread loadSaveGameThread;
+    /// <summary>
+    /// Remeber that the Sim instance with this reference is replaced during load
+    /// </summary>
+    private Thread loadSaveGameThread;
 
 	private LoadSaveGameProgressFlag loadSaveGameProgressFlag;
 
-	public static bool LoadIsFinished = false;
+    /// <summary>
+    /// needs to be static since Sim is exchanged
+    /// 
+    /// is set true in case of exceptions too.
+    /// </summary>
+    public static bool LoadIsFinished = false;
 
 	public static Exception LoadException = null;
 
-	private Snapshotter.Version version = Snapshotter.Version.Original;
+    /// <summary>
+    /// when changes are made to the fields that should be snapshotted, such as type changes, addition or removal of fields, increase this version number!
+	/// Note: For new feature development (such as vehicles) it will be decided beforehand if it should be backwards compatible with older save files.
+	/// Vehicle feature is not backwards compatible.
+    /// </summary>
+    private Snapshotter.Version version = Snapshotter.Version.Original;
 
 	public int beginRunProgress;
 
@@ -310,7 +353,13 @@ public class Sim : GameScreen, ISnapshot
 		}
 	}
 
-	public double TotalUnPausedGameTimeInSeconds { get; private set; }
+    /// <summary>
+    /// a cached conversion from ticks to seconds
+    /// gets persisted in save games
+    /// 
+    /// does it cause problems to use this for Client stuff too..???
+    /// </summary>
+    public double TotalUnPausedGameTimeInSeconds { get; private set; }
 
 	public RandomGenerator GameplayRandomGenerator => gameplayRandomGenerator;
 
@@ -318,7 +367,11 @@ public class Sim : GameScreen, ISnapshot
 
 	public static void AddLookupCollectible(Type t, ILookUpCollectible collection)
 	{
-		if (!CollectionOfCollections.ContainsKey(t))
+        // don't call this from a static ctor.           
+        // add all static col instances explicitly when starting a new game instead of lazily via static ctors
+        // still snapshot the col? yes. then the col of cols will always be complete
+
+        if (!CollectionOfCollections.ContainsKey(t))
 		{
 			CollectionOfCollections.Add(t, collection);
 		}
@@ -329,9 +382,13 @@ public class Sim : GameScreen, ISnapshot
 		base.Controller = screenManager;
 		StartGameParams = startGameParams;
 		base.TransitionOnTime = TimeSpan.FromSeconds(1.5);
-		base.TransitionOffTime = TimeSpan.FromSeconds(0.5);
-		The.Sim = this;
-		if (randomSeed.HasValue)
+		base.TransitionOffTime = TimeSpan.FromSeconds(0.5); // if transition time is 0, The.Sim is destroyed immediately when clicking OK on the last modal dialog. Then Client must check Sim to avoid crashing while finishing its update.
+        The.Sim = this;
+
+        // IMPORTANT!
+        // all the rest of the construction is now done in QueueSimInit, below
+        // -MLo
+        if (randomSeed.HasValue)
 		{
 			gameplayRandomGenerator = new RandomGenerator(randomSeed.Value, RandomGenerator.GeneratorType.Sim);
 		}
@@ -339,7 +396,9 @@ public class Sim : GameScreen, ISnapshot
 		{
 			gameplayRandomGenerator = new RandomGenerator(RandomGenerator.GeneratorType.Sim);
 		}
-		CreateLookupCollections();
+
+        // do this before loading game data types
+        CreateLookupCollections();
 	}
 
 	private void CreateRegulators()
@@ -352,77 +411,86 @@ public class Sim : GameScreen, ISnapshot
 		Scenario scenario = StartGameParams?.StartScenarioParams?.Scenario;
 		switch (queueState)
 		{
-		case QUEUESTATE.BEGIN:
-			baseDataLoader = new BaseDataLoader();
-			if (scenario != null)
-			{
-				scenarioDataLoader = AllScenarioLoader.GetScenarioDataLoader(scenario);
-			}
-			queueState = QUEUESTATE.LOAD_BASE_DATA;
-			break;
-		case QUEUESTATE.LOAD_BASE_DATA:
-			if (baseDataLoader.QueueInitGameData(scenario))
-			{
-				The.LoadScreen.Progress("Load scenario data...", 200);
-				queueState = QUEUESTATE.LOAD_SCENARIO_DATA;
-			}
-			break;
-		case QUEUESTATE.LOAD_SCENARIO_DATA:
-		{
-			bool flag = false;
-			if (scenarioDataLoader != null)
-			{
-				if (scenarioDataLoader.QueueInitGameData(scenario))
+			case QUEUESTATE.BEGIN:
+				baseDataLoader = new BaseDataLoader();
+				if (scenario != null)
 				{
-					flag = true;
+					scenarioDataLoader = AllScenarioLoader.GetScenarioDataLoader(scenario);
 				}
-			}
-			else
-			{
-				flag = true;
-			}
-			if (flag)
-			{
-				The.LoadScreen.Progress("PostDataCompleteInitialize...", 1015);
-				queueState = QUEUESTATE.PostDataCompleteInitialize;
-			}
-			break;
-		}
-		case QUEUESTATE.PostDataCompleteInitialize:
-			GameData.Instance.PostDataCompleteInitialize();
-			The.LoadScreen.Progress("Replace data placeholders...", 1015);
-			if (CurrentSerializeMode == SerializeMode.WriteAndRead)
-			{
-				The.LoadScreen.Progress("Write scenarios...", 3015);
-				queueState = QUEUESTATE.WRITESCENARIOS;
-			}
-			else
-			{
+				queueState = QUEUESTATE.LOAD_BASE_DATA;
+				break;
+			case QUEUESTATE.LOAD_BASE_DATA:
+				if (baseDataLoader.QueueInitGameData(scenario))
+				{
+					The.LoadScreen.Progress("Load scenario data...", 200);
+					queueState = QUEUESTATE.LOAD_SCENARIO_DATA;
+				}
+				break;
+			// add MODS here
+
+			case QUEUESTATE.LOAD_SCENARIO_DATA: // load any scenario-specific entity types, events etc. In case of conflicts, they will override the previously defined types.
+                {
+					bool flag = false;
+					if (scenarioDataLoader != null)
+					{
+						if (scenarioDataLoader.QueueInitGameData(scenario))
+						{
+							flag = true;
+						}
+					}
+					else
+					{
+						flag = true;
+					}
+					if (flag)
+					{
+						The.LoadScreen.Progress("PostDataCompleteInitialize...", 1015);
+						queueState = QUEUESTATE.PostDataCompleteInitialize;
+					}
+					break;
+				}
+			case QUEUESTATE.PostDataCompleteInitialize:
+
+                // here we want to do a second pass and call Initialize + PostInitializeValidate after all collections are complete.
+
+                GameData.Instance.PostDataCompleteInitialize();
+				The.LoadScreen.Progress("Replace data placeholders...", 1015);
+				if (CurrentSerializeMode == SerializeMode.WriteAndRead)
+				{
+					The.LoadScreen.Progress("Write scenarios...", 3015);
+					queueState = QUEUESTATE.WRITESCENARIOS;
+				}
+				else
+				{
+					The.LoadScreen.Progress("More SimInit stuff...", 50);
+					queueState = QUEUESTATE.EVERYTHING_ELSE;
+				}
+				break;
+
+			case QUEUESTATE.WRITESCENARIOS:
+				if (CurrentSerializeMode == SerializeMode.WriteAndRead)
+				{
+					RGScenarioLoader.Serialize();
+				}
 				The.LoadScreen.Progress("More SimInit stuff...", 50);
 				queueState = QUEUESTATE.EVERYTHING_ELSE;
-			}
-			break;
-		case QUEUESTATE.WRITESCENARIOS:
-			if (CurrentSerializeMode == SerializeMode.WriteAndRead)
-			{
-				RGScenarioLoader.Serialize();
-			}
-			The.LoadScreen.Progress("More SimInit stuff...", 50);
-			queueState = QUEUESTATE.EVERYTHING_ELSE;
-			break;
-		case QUEUESTATE.EVERYTHING_ELSE:
-			DateAndTime = new DateAndTime();
-			TriggerSystem = new TriggerSystem();
-			Locale.Init();
-			The.Map = new MapManager();
-			CycleManager = new CycleManager();
-			InitEntityUpdater();
-			CreateRegulators();
-			queueState = QUEUESTATE.DONE;
-			break;
-		case QUEUESTATE.DONE:
-			queueState = QUEUESTATE.BEGIN;
-			return true;
+				break;
+
+			case QUEUESTATE.EVERYTHING_ELSE:
+				DateAndTime = new DateAndTime();
+				TriggerSystem = new TriggerSystem();
+				Locale.Init();
+				The.Map = new MapManager();
+				CycleManager = new CycleManager();
+				InitEntityUpdater();
+				CreateRegulators();
+				queueState = QUEUESTATE.DONE;
+				break;
+
+			case QUEUESTATE.DONE:
+                // set progress variable back so it will be ready for the next time we load/restart:
+                queueState = QUEUESTATE.BEGIN;
+				return true;
 		}
 		return false;
 	}
@@ -449,7 +517,16 @@ public class Sim : GameScreen, ISnapshot
 		The.Snapshotter.Save(writer, header, verifyCompleteness: true, snapShotHeader: true, snapShotBody: true);
 	}
 
-	public bool LoadSavedGame(string fullFilePath)
+    /// <summary>
+    /// can be polled by main thread to see if the worker is finished.
+    /// 
+    /// Sim progress variables are replaced together with the Sim instance!
+    /// 
+    /// Client will never see the thread finish..? Since the dialog will have been replaced, it will not receive any Updates while hidden
+    /// </summary>
+    /// <param name="fullFilePath"></param>
+    /// <returns></returns>
+    public bool LoadSavedGame(string fullFilePath)
 	{
 		if (loadSaveGameProgressFlag == LoadSaveGameProgressFlag.NotStarted)
 		{
@@ -464,8 +541,10 @@ public class Sim : GameScreen, ISnapshot
 			});
 		}
 		else if (LoadIsFinished)
-		{
-			if (loadSaveGameThread != null && loadSaveGameThread.IsAlive && Thread.CurrentThread != loadSaveGameThread)
+        {
+			// only the progress screen will enter this code, not the save/load dialog
+
+            if (loadSaveGameThread != null && loadSaveGameThread.IsAlive && Thread.CurrentThread != loadSaveGameThread)
 			{
 				loadSaveGameThread.Join();
 			}
@@ -502,8 +581,10 @@ public class Sim : GameScreen, ISnapshot
 	}
 
 	private void ClearData(bool clearBaseData)
-	{
-		foreach (ILookUpCollectible value in CollectionOfCollections.Values)
+    {
+		// Important: prevent memory leaks - clear all static collections!!!        
+
+        foreach (ILookUpCollectible value in CollectionOfCollections.Values)
 		{
 			// BASE: Was value.SnapshotThis, which left out the vehicle seats: their lookup is not
 			// saved as a collection, each vehicle saves its own seats, and since the vehicles feature
@@ -541,7 +622,10 @@ public class Sim : GameScreen, ISnapshot
 		The.Sim = null;
 	}
 
-	public override void Destroy()
+    /// <summary>
+    /// is this called during Save/Load..? no.
+    /// </summary>
+    public override void Destroy()
 	{
 		base.Destroy();
 		ClearData(clearBaseData: true);
@@ -703,7 +787,12 @@ public class Sim : GameScreen, ISnapshot
 
 	public void LoadPostProcess(Snapshotter sn)
 	{
-		sn.RegisterLoadPostProcessCall(this);
+        //lookups and other fix-ups
+        //Since this is the root object, here  
+        //there should be a huge block not unlike that in DoSnapshot,
+        //but which calls LoadPostProcess on every object of type ISnapshot.      
+
+        sn.RegisterLoadPostProcessCall(this);
 		CycleManager.LoadPostProcess(sn);
 		TriggerSystem.LoadPostProcess(sn);
 		World.LoadPostProcess(sn);
@@ -844,17 +933,23 @@ public class Sim : GameScreen, ISnapshot
 	{
 		The.Map.InitPostLoadMap();
 		if (Mode == EngineMode.Game)
-		{
-			foreach (Allegiance allegiance in PlaySite.Allegiances)
+        {
+			// in editor mode we only use terrain maps to check accessibility for instance.
+            foreach (Allegiance allegiance in PlaySite.Allegiances)
 			{
 				allegiance.SharedKnowledge.PlaySiteKnowledge.InitAuxiliaryMaps();
 			}
 		}
-		if (The.InGameUI != null && The.InGameUI.Minimap != null)
+
+        //TODO this should be pulled by client, not pushed to it
+        if (The.InGameUI != null && The.InGameUI.Minimap != null)
 		{
 			The.InGameUI.Minimap.CreateMap();
 		}
-		if (The.InGameUI != null && The.InGameUI.FogMap != null)
+
+
+        //TODO this should be pulled by client, not pushed to it
+        if (The.InGameUI != null && The.InGameUI.FogMap != null)
 		{
 			The.InGameUI.FogMap.CreateMap();
 		}
@@ -872,69 +967,76 @@ public class Sim : GameScreen, ISnapshot
 		beginRunProgress++;
 	}
 
+	/// <summary>
+	/// Timesliced.
+	/// AFTER Initialize AND LoadContent.
+	/// </summary>
 	public bool QueueBeginRun()
 	{
 		switch (beginRunProgress)
 		{
-		case 0:
-			GameData.Instance.PostLoadContentValidate();
-			Advance(60);
-			return false;
-		case 1:
-			StartGamePreLoadMap();
-			Advance(10);
-			return false;
-		case 2:
-			InitRenderablesForEditorOrGame();
-			Advance(10);
-			return false;
-		case 3:
-			if (StartGameLoadMapOrSavedGame())
-			{
+			case 0:
+				// let's check that all assets referenced in GameData is there:
+				// Decouple..?
+				GameData.Instance.PostLoadContentValidate();
+				Advance(60);
+				return false;
+			case 1:
+				StartGamePreLoadMap();
 				Advance(10);
 				return false;
-			}
-			return false;
-		case 4:
-			StartGamePostLoadMap();
-			Advance(10);
-			return false;
-		case 5:
-			if (StartGamePostLoadMapPrepareEventActions())
-			{
+			case 2:
+				InitRenderablesForEditorOrGame();
 				Advance(10);
 				return false;
-			}
-			return false;
-		case 6:
-			if (StartGamePostLoadMapExecuteEvents())
-			{
+			case 3:
+                // use a subqueue here - this takes too long for one step
+                if (StartGameLoadMapOrSavedGame())// this loads the scenario map. if loading, it replaces this Sim instance with a new one in The.Sim.    takes 8 sec.        
+                {
+					Advance(10);
+					return false;
+				}
+				return false;
+			case 4:
+				StartGamePostLoadMap();
 				Advance(10);
 				return false;
-			}
-			return false;
-		case 7:
-			if (StartGamePostLoadMapRegisterEvents())
-			{
-				Advance(10);
+			case 5:
+				if (StartGamePostLoadMapPrepareEventActions())
+				{
+					Advance(10);
+					return false;
+				}
 				return false;
-			}
-			return false;
-		case 8:
-			if (PlaySite.PlaceAllGeometry(ref geoLayoutEntityProgress, 100))
-			{
-				Advance(67);
+			case 6:
+				if (StartGamePostLoadMapExecuteEvents())
+				{
+					Advance(10);
+					return false;
+				}
 				return false;
-			}
-			AdvancePlaceGeoLayout(50);
-			return false;
-		case 9:
-			PlaySite.InitAuxiliaryMaps();
-			beginRunProgress = 0;
-			return true;
-		default:
-			beginRunProgress++;
-			return false;
+			case 7:
+				if (StartGamePostLoadMapRegisterEvents())
+				{
+					Advance(10);
+					return false;
+				}
+				return false;
+			case 8:
+				if (PlaySite.PlaceAllGeometry(ref geoLayoutEntityProgress, 100))
+				{
+					Advance(67);
+					return false;
+				}
+				AdvancePlaceGeoLayout(50);
+				return false;
+			case 9:
+				PlaySite.InitAuxiliaryMaps();
+				beginRunProgress = 0;
+				return true;
+			default:
+				beginRunProgress++;
+				return false;
 		}
 	}
 
@@ -946,7 +1048,11 @@ public class Sim : GameScreen, ISnapshot
 		}
 	}
 
-	private void CreateLookupCollections()
+    /// <summary>
+    /// only need to call this when starting a new game for the first time in the program session. 
+    /// The static instances can survive going to the main menu and starting again... but perhapps we don't want that.
+    /// </summary>
+    private void CreateLookupCollections()
 	{
 		Allegiance.CreateLookupCollection();
 		AllegianceRelation.CreateLookupCollection();
@@ -1267,23 +1373,28 @@ public class Sim : GameScreen, ISnapshot
 		return true;
 	}
 
+	/// <summary>
+	/// is timesliced
+	/// </summary>
+	/// <returns></returns>
 	private bool StartGameLoadMapOrSavedGame()
 	{
 		IsInNormalGameLoop = false;
 		switch (startGameMode)
 		{
-		case StartGameMode.Edit:
-			return The.Map.LoadMapQueued();
-		case StartGameMode.DebugNewGame:
-			return The.Map.LoadMapQueued();
-		case StartGameMode.DebugLoadSaved:
-			return LoadSavedGame(StartGameParams.SavedGameToLoad);
-		case StartGameMode.ScenarioNewGame:
-			return The.Map.LoadMapQueued();
-		case StartGameMode.ScenarioLoadSaved:
-			return LoadSavedGame(StartGameParams.SavedGameToLoad);
-		default:
-			return true;
+			case StartGameMode.Edit:
+				return The.Map.LoadMapQueued();
+			case StartGameMode.DebugNewGame:
+				return The.Map.LoadMapQueued();
+			case StartGameMode.DebugLoadSaved:
+				// load a saved game in a new thread, also creates a client and calls BeginRun on it:
+				return LoadSavedGame(StartGameParams.SavedGameToLoad);
+			case StartGameMode.ScenarioNewGame:
+				return The.Map.LoadMapQueued();
+			case StartGameMode.ScenarioLoadSaved:
+				return LoadSavedGame(StartGameParams.SavedGameToLoad);
+			default:
+				return true;
 		}
 	}
 
@@ -1313,7 +1424,15 @@ public class Sim : GameScreen, ISnapshot
 		ExploreShroud(fromLocation, toLocation, startRadiusInPixels, endRadiusInPixels, byEntity, DetectMode.RollToDetectHiddenEntities);
 	}
 
-	public void ExploreShroud(Entity byEntity, DetectMode detectMode)
+    /// <summary>
+    /// explore the whole map - does not detect entities?!?!
+    /// </summary>
+    /// <param name="location"></param>
+    /// <param name="toLocation"></param>
+    /// <param name="radiusInPixels"></param>
+    /// <param name="endRadiusInPixels"></param>
+    /// <param name="byEntity"></param>
+    public void ExploreShroud(Entity byEntity, DetectMode detectMode)
 	{
 		TerrainTile[][] tileMap = The.Map.TileMap;
 		Sensor c = null;

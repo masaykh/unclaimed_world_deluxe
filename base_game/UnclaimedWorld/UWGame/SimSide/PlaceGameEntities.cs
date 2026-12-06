@@ -127,8 +127,9 @@ public class PlaceGameEntities
 		PeatTest,
 		LightingTest,
 		VehicleTest,
-		MultipleVehicleTest
-	}
+		MultipleVehicleTest,
+        AircraftCrashTest
+    }
 
 	private static Dictionary<DebugScenarios, Tuple<StartDebugScenarioParams, LoadDebugScenario>> loadScenarioFunctions;
 
@@ -159,7 +160,8 @@ public class PlaceGameEntities
 		AddScenario(DebugScenarios.NeedsTest, "d Mezzomap MLo", NeedsTest);
 		AddScenario(DebugScenarios.WeaponsTest, "d Mezzomap MLo", WeaponsTest);
 		AddScenario(DebugScenarios.LightingTest, "d Mezzomap MLo", LightingTest);
-        AddScenario(DebugScenarios.VehicleTest, "9 Milestone Build" /*"d Mezzomap MLo"*/, VehicleTest);
+        AddScenario(DebugScenarios.AircraftCrashTest, "9 Milestone Build" /*"d Mezzomap MLo"*/, AircraftCrashTest);
+        AddScenario(DebugScenarios.VehicleTest, "9 Milestone Build" /*"d Mezzomap MLo"*/, AircraftTest);
         AddScenario(DebugScenarios.MultipleVehicleTest, "9 Milestone Build", MultipleVehicleTest);
         AddScenario(DebugScenarios.EmptyMap, "d Mezzomap MLo", EmptyMap);
 		// PORT FIX, same fault as MapApril2013 below: hard-coded tiles that do not fit the map the
@@ -3674,7 +3676,37 @@ public class PlaceGameEntities
 		AddFinishedStructure("structure:kiln", new Point(4, 7), expedition);
 	}
 
-	public static void VehicleTest()
+    public static void AircraftTest()
+    {
+        The.MapUI.ZoomToMapPosition(5, 2);
+        Expedition expedition = new Expedition(The.Sim.PlaySite.PlayerAllegiance, "Start", "Start", MapManager.TileToWorldPos(new Point(5, 5)));
+        Entity colonist = PlacePerson("Ward", "Conlan", Reproduction.Male, new Point(5, 4), Color.White, 52f, noSkills: false, "blue1", expedition);
+        colonist.SetRotationAndDir(-(float)Math.PI / 2f);
+
+        AddColonyItem("item:sentryWeaponMount", new Point(6, 2));
+
+        Entity entity = new Entity(GameData.Instance.AllEntityTypes["item:blackPowderRifleAmmo"]);
+        AddColonyItem(entity, new Point(5, 5));
+        entity.Item.Ammunition.NoOfRounds = 1;
+        Entity entity2 = new Entity(GameData.Instance.AllEntityTypes["item:gunpowderRifle"]);
+        AddColonyItem(entity2, new Point(5, 5));
+
+        entity = new Entity(GameData.Instance.AllEntityTypes["item:blackPowderRifleAmmo"]);
+        AddColonyItem(entity, new Point(5, 5));
+        entity.Item.Ammunition.NoOfRounds = 1;
+        entity2 = new Entity(GameData.Instance.AllEntityTypes["item:gunpowderRifle"]);
+        AddColonyItem(entity2, new Point(5, 5));
+
+        AddFinishedStructure("structure:sensor", new Point(5, 10), expedition);
+        AddFinishedStructure("structure:sensor", new Point(5, 18), expedition);
+        AddFinishedStructure("structure:sensor", new Point(5, 28), expedition);
+        AddFinishedStructure("structure:sensor", new Point(5, 38), expedition);
+
+        // why does it have Intelligence, and allegiance..?
+        AddColonyVehicle(new Entity(GameData.Instance.AllEntityTypes["entity:skimmer"]), new Point(5, 6));
+    }
+
+    public static void AircraftCrashTest()
 	{
 		The.MapUI.ZoomToMapPosition(5, 2);
 		Expedition expedition = new Expedition(The.Sim.PlaySite.PlayerAllegiance, "Start", "Start", MapManager.TileToWorldPos(new Point(5, 5)));
