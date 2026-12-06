@@ -347,11 +347,12 @@ namespace UWGame.SimSide.AI.Goals
 
             if (aircraft.Renderable.RenderAsModel.ModelData.HasAircraftDucts)
             {
-                GoalFlyToPosition.SetLeftDuctAngle(aircraft, vehicleComponent, 0f, elapsedTime);
-                GoalFlyToPosition.SetRightDuctAngle(aircraft, vehicleComponent, 0f, elapsedTime);
+                // NEW: duct animation is owned by the aircraft component.
+                vehicleComponent.Aircraft.SetLeftDuctAngle(aircraft, 0f, elapsedTime);
+                vehicleComponent.Aircraft.SetRightDuctAngle(aircraft, 0f, elapsedTime);
 
                 // use anims instead...
-                //GoalFlyToPosition.UpdatePropellers(Aircraft, elapsedTime, GoalFlyToPosition.PropDirection.Start);
+                //vehicleComponent.Aircraft.UpdatePropellers(aircraft, elapsedTime, Vehicles.Aircraft.PropDirection.Start);
             }
 
             if (Vector3.DistanceSquared(aircraft.PlaySiteLocation, destinationPoint)

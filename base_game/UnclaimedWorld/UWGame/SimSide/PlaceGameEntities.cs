@@ -3710,10 +3710,13 @@ public class PlaceGameEntities
 	{
 		The.MapUI.ZoomToMapPosition(5, 2);
 		Expedition expedition = new Expedition(The.Sim.PlaySite.PlayerAllegiance, "Start", "Start", MapManager.TileToWorldPos(new Point(5, 5)));
-		// NEW: create a distant stockpile and kill the pilot after ten simulation seconds.
+		// NEW: create a distant stockpile and kill the pilot after X simulation seconds.
 		Entity colonist = PlacePerson("Ward", "Conlan", Reproduction.Male, new Point(5, 4), Color.White, 52f, noSkills: false, "blue1", expedition);
 		colonist.SetRotationAndDir(-(float)Math.PI / 2f);
-		QueueVehicleTestCommands(expedition.OwnedEntities.ID, colonist.ID, The.Map.mapTileHeight);
+		EntityGroupID owner = expedition.OwnedEntities.ID;
+
+        QueueDebugScenarioCommand(0, CreateStockpile(owner, new Point(5, The.Map.mapTileHeight / 6)));
+        QueueDebugScenarioCommand(30, new Kill(colonist.ID));
 		////PlacePerson("Ines", "Conlan", Reproduction.Female, new Point(5, 5), Color.White, 38f, noSkills: false, "blue1", expedition);
 
         AddColonyItem("item:sentryWeaponMount", new Point(6, 2));
@@ -3741,13 +3744,6 @@ public class PlaceGameEntities
 
         // why does it have Intelligence, and allegiance..?
         AddColonyVehicle(new Entity(GameData.Instance.AllEntityTypes["entity:skimmer"]), new Point(5, 6));
-    }
-
-    // NEW: run the stockpile before simulation starts and kill the colonist after ten seconds.
-    private static void QueueVehicleTestCommands(EntityGroupID owner, EntityID colonist, int mapHeight)
-    {
-        QueueDebugScenarioCommand(0, CreateStockpile(owner, new Point(5, mapHeight / 6)));
-        QueueDebugScenarioCommand(25, new Kill(colonist));
     }
 
     private static CreateStockpile CreateStockpile(EntityGroupID owner, Point start)
