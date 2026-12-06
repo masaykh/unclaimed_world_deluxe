@@ -257,13 +257,19 @@ namespace UWGame.ClientSide.Particles
         /// AddParticles will have no effect.
         /// </summary>
         /// <param name="where">where the particle effect should be created</param>
-        public void AddParticles(float scale, Vector2 where, float lifetimeFactor = 1f)
+        public void AddParticles(float scale, Vector2 where, float lifetimeFactor = 1f, float countFactor = 1f)
         {
 
             // the number of particles we want for this effect is a random number
             // somewhere between the two constants specified by the subclasses.
             int numParticles =
                 The.Client.ClientRandomGenerator.Next(System.ParticleSystemType.MinNumParticles, System.ParticleSystemType.MaxNumParticles + 1, "ParticleEmitter", false);
+
+            // NEW: callers can ask for a thicker burst than the system type's own count.
+            if (countFactor != 1f)
+            {
+                numParticles = (int)Math.Ceiling(numParticles * countFactor);
+            }
 
             // create that many particles, if you can.
             for (int i = 0; i < numParticles && System.FreeParticles.Count > 0; i++)

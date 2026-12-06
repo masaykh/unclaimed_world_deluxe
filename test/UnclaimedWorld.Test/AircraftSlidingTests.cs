@@ -174,18 +174,19 @@ public sealed class AircraftSlidingTests
 
         locomotor.BallisticLocomotor.Drop(new Vector3(20f, 0f, -20f), 0);
         locomotor.UpdatePlaySite(Step(0.1));
-        Assert.AreEqual(19, dustSystem.FreeParticleCount);
+        // NEW: a weak impact (intensity ~0.08) still emits ceil(1 + 4 * 0.08) = 2 particles.
+        Assert.AreEqual(18, dustSystem.FreeParticleCount);
         Assert.AreEqual(Locomotor.Mode.Sliding, locomotor.CurrentMoveMode);
         var impact = tile.RenderablesOnTile.Single();
         Assert.AreNotSame(aircraft.Renderable, impact);
         var impactEmitter = impact.ParticleEmitters.Single();
         var impactParticles = (List<Particle>)typeof(ParticleEmitter).GetField("activeParticles", AnyInstance)!.GetValue(impactEmitter)!;
         Assert.AreEqual(aircraft.PlaySiteLocation.ToVector2(), impactParticles[0].Position);
-        Assert.AreEqual(AircraftCrash.ImpactDustIntensity(20f, 0.75f), impactEmitter.Intensity, 0.0001f);
+        Assert.AreEqual(4f * (20f * 20f / (120f * 120f)) * 0.75f, impactEmitter.Intensity, 0.0001f);
 
         SuddenStopAfter(100f);
         locomotor.UpdatePlaySite(Step(0.01));
-        Assert.AreEqual(18, dustSystem.FreeParticleCount);
+        Assert.AreEqual(17, dustSystem.FreeParticleCount);
         var slideEmitter = aircraft.Renderable.ParticleEmitters.Single(e => e != rotor);
         Assert.AreSame(dustSystem, slideEmitter.System);
         var slideParticles = (List<Particle>)typeof(ParticleEmitter).GetField("activeParticles", AnyInstance)!.GetValue(slideEmitter)!;
@@ -194,15 +195,15 @@ public sealed class AircraftSlidingTests
         Assert.AreEqual(0.75f, rotor.Intensity, 0.001f, "slide dust does not change rotor wash");
         locomotor.UpdatePlaySite(Step(0.01));
         Assert.IsLessThan(firstIntensity, slideEmitter.Intensity, "slower sliding disturbs less dust");
-        Assert.AreEqual(18, dustSystem.FreeParticleCount, "sliding has its own cooldown");
+        Assert.AreEqual(17, dustSystem.FreeParticleCount, "sliding has its own cooldown");
         SuddenStopAfter(0.1f);
         typeof(Sim).GetProperty("TotalUnPausedGameTime")!.SetValue(The.Sim, TimeSpan.FromSeconds(0.6));
         locomotor.UpdatePlaySite(Step(0.1));
-        Assert.AreEqual(17, dustSystem.FreeParticleCount);
+        Assert.AreEqual(16, dustSystem.FreeParticleCount);
         Assert.AreEqual(aircraft.PlaySiteLocation.ToVector2(), slideParticles[1].Position);
         Assert.AreEqual(Locomotor.Mode.None, locomotor.CurrentMoveMode);
         locomotor.UpdatePlaySite(Step(1));
-        Assert.AreEqual(17, dustSystem.FreeParticleCount, "dust stops when sliding ends");
+        Assert.AreEqual(16, dustSystem.FreeParticleCount, "dust stops when sliding ends");
     }
 
     [TestMethod]
@@ -228,12 +229,12 @@ public sealed class AircraftSlidingTests
         locomotor.BallisticLocomotor.Drop(new Vector3(2f, 0f, -20f), 0);
         locomotor.UpdatePlaySite(Step(0.1));
         Assert.AreEqual(Locomotor.Mode.None, locomotor.CurrentMoveMode);
-        Assert.AreEqual(19, dustSystem.FreeParticleCount);
+        Assert.AreEqual(18, dustSystem.FreeParticleCount);
 
         The.MapUI.mapWindowWidth = The.MapUI.mapWindowHeight = 0;
         locomotor.BallisticLocomotor.Drop(new Vector3(2f, 0f, -20f), 0);
         locomotor.UpdatePlaySite(Step(0.1));
-        Assert.AreEqual(19, dustSystem.FreeParticleCount);
+        Assert.AreEqual(18, dustSystem.FreeParticleCount);
     }
 
     [TestMethod]
@@ -269,9 +270,11 @@ public sealed class AircraftSlidingTests
     [TestMethod]
     public void DustIntensityDependsOnImpactEnergySlideWorkAndDryness()
     {
-        Assert.AreEqual(0.25f, AircraftCrash.ImpactDustIntensity(60f, 1f), 0.0001f);
-        Assert.AreEqual(1f, AircraftCrash.ImpactDustIntensity(240f, 1f), 0.0001f);
-        Assert.AreEqual(0.125f, AircraftCrash.ImpactDustIntensity(60f, 0.5f), 0.0001f);
+        Assert.AreEqual(1f, AircraftCrash.ImpactDustIntensity(60f, 1f), 0.0001f);
+        Assert.AreEqual(4f, AircraftCrash.ImpactDustIntensity(120f, 1f), 0.0001f);
+        Assert.AreEqual(4f, AircraftCrash.ImpactDustIntensity(240f, 1f), 0.0001f);
+        Assert.AreEqual(0.5f, AircraftCrash.ImpactDustIntensity(60f, 0.5f), 0.0001f);
+        Assert.AreEqual(0f, AircraftCrash.ImpactDustIntensity(60f, 0f));
         Assert.AreEqual(0f, AircraftCrash.ImpactDustIntensity(0f, 1f));
         Assert.AreEqual(0.5f, AircraftCrash.SlidingDustIntensity(60f, 0.5f, 1f), 0.0001f);
         Assert.AreEqual(0.125f, AircraftCrash.SlidingDustIntensity(30f, 0.5f, 0.5f), 0.0001f);
@@ -287,7 +290,7 @@ public sealed class AircraftSlidingTests
         var impact = tile.RenderablesOnTile.Single();
         aircraft.Renderable.Destroy();
         Assert.HasCount(1, impact.ParticleEmitters);
-        Assert.AreEqual(19, dustSystem.FreeParticleCount);
+        Assert.AreEqual(18, dustSystem.FreeParticleCount);
         typeof(Sim).GetProperty("TotalUnPausedGameTime")!.SetValue(The.Sim, TimeSpan.FromSeconds(3));
         The.Client.ParticleManager.Update();
         Assert.IsEmpty(tile.RenderablesOnTile);
@@ -332,7 +335,7 @@ public sealed class AircraftSlidingTests
         locomotor.UpdatePlaySite(Step(0.1));
         Assert.AreEqual(Locomotor.Mode.Sliding, locomotor.CurrentMoveMode);
         Assert.AreEqual(100f + 2f - 0.5f * 0.5f * GameData.Instance.Constants.Physics.GravityInWorldCoordinateUnits * 0.01f, aircraft.PlaySiteLocation.X, 0.001f);
-        Assert.IsGreaterThan(0f, Math.Abs(aircraft.Rotation));
+        Assert.AreEqual((aircraft.PlaySiteLocation.X - 100f) / 200f, Math.Abs(aircraft.Rotation), 0.00001f);
         locomotor.UpdatePlaySite(Step(1));
         Assert.AreEqual(Locomotor.Mode.None, locomotor.CurrentMoveMode);
         Assert.AreEqual(0f, locomotor.MoveSpeed);
@@ -347,8 +350,93 @@ public sealed class AircraftSlidingTests
         locomotor.UpdatePlaySite(Step(1));
         Assert.AreEqual(Locomotor.Mode.None, locomotor.CurrentMoveMode);
         Assert.AreEqual(0f, locomotor.MoveSpeed);
-        Assert.IsGreaterThan(GameData.Instance.Constants.AircraftCrash.SuddenStopYaw, Math.Abs(aircraft.Rotation));
+        Assert.AreEqual(0.275f + (aircraft.PlaySiteLocation.X - 100f) / 200f, Math.Abs(aircraft.Rotation), 0.00001f);
         Assert.IsLessThan(102f, aircraft.PlaySiteLocation.X);
+    }
+
+    [TestMethod]
+    public void FallingAircraftTumblesAtConstantRandomRatesIndependentOfStepSize()
+    {
+        var crash = GameData.Instance.Constants.AircraftCrash;
+        var vehicle = aircraft.Vehicle;
+        aircraft.SetRotationAndDir(0.5f);
+        locomotor.BallisticLocomotor.Drop(new Vector3(0f, 0f, 100f), 0);
+        locomotor.UpdatePlaySite(Step(0.1));
+        float pitchRate = vehicle.Pitch / 0.1f;
+        float rollRate = vehicle.Roll / 0.1f;
+        float yawRate = (aircraft.Rotation - 0.5f) / 0.1f;
+        Assert.IsGreaterThanOrEqualTo(crash.FallTumbleMinimumFraction * crash.FallTumbleMaxPitchRate - 0.0001f, Math.Abs(pitchRate));
+        Assert.IsLessThanOrEqualTo(crash.FallTumbleMaxPitchRate + 0.0001f, Math.Abs(pitchRate));
+        Assert.IsGreaterThanOrEqualTo(crash.FallTumbleMinimumFraction * crash.FallTumbleMaxRollRate - 0.0001f, Math.Abs(rollRate));
+        Assert.IsLessThanOrEqualTo(crash.FallTumbleMaxRollRate + 0.0001f, Math.Abs(rollRate));
+        Assert.IsGreaterThanOrEqualTo(crash.FallTumbleMinimumFraction * crash.FallTumbleMaxYawRate - 0.0001f, Math.Abs(yawRate));
+        Assert.IsLessThanOrEqualTo(crash.FallTumbleMaxYawRate + 0.0001f, Math.Abs(yawRate));
+
+        locomotor.UpdatePlaySite(Step(0.05));
+        locomotor.UpdatePlaySite(Step(0.05));
+        Assert.AreEqual(pitchRate * 0.2f, vehicle.Pitch, 0.0001f);
+        Assert.AreEqual(rollRate * 0.2f, vehicle.Roll, 0.0001f);
+        Assert.AreEqual(0.5f + yawRate * 0.2f, aircraft.Rotation, 0.0001f);
+    }
+
+    [TestMethod]
+    public void SlidingRocksPitchAndRollInBoundedFrameIndependentSteps()
+    {
+        var vehicle = aircraft.Vehicle;
+        vehicle.Pitch = 0.2f;
+        vehicle.Roll = -0.3f;
+        locomotor.StartMoving(Locomotor.Mode.Sliding, new Vector2(20f, 0f));
+        SuddenStopAfter(100f);
+        locomotor.UpdatePlaySite(Step(0.1));
+        float pitch = vehicle.Pitch;
+        float roll = vehicle.Roll;
+        float distance = aircraft.PlaySiteLocation.X - 100f;
+        Assert.AreEqual(0.2f + MathHelper.ToRadians(2.5f) * MathF.Sin(distance * MathHelper.TwoPi / 40f), pitch, 0.00001f);
+        Assert.AreEqual(-0.3f + MathHelper.ToRadians(3f) * MathF.Sin(distance * MathHelper.TwoPi / 60f), roll, 0.00001f);
+        Assert.IsGreaterThan(0.001f, Math.Abs(pitch - 0.2f));
+        Assert.IsGreaterThan(0.001f, Math.Abs(roll + 0.3f));
+        Assert.IsLessThanOrEqualTo(MathHelper.ToRadians(2.5f), Math.Abs(pitch - 0.2f));
+        Assert.IsLessThanOrEqualTo(MathHelper.ToRadians(3f), Math.Abs(roll + 0.3f));
+
+        aircraft.Location = new Vector3(100f, 100f, 0f);
+        vehicle.Pitch = 0.2f;
+        vehicle.Roll = -0.3f;
+        locomotor.StartMoving(Locomotor.Mode.Sliding, new Vector2(20f, 0f));
+        SuddenStopAfter(100f);
+        locomotor.UpdatePlaySite(Step(0.05));
+        locomotor.UpdatePlaySite(Step(0.05));
+        Assert.AreEqual(pitch, vehicle.Pitch, 0.00001f);
+        Assert.AreEqual(roll, vehicle.Roll, 0.00001f);
+        locomotor.UpdatePlaySite(Step(1));
+        pitch = vehicle.Pitch;
+        roll = vehicle.Roll;
+        locomotor.UpdatePlaySite(Step(1));
+        Assert.AreEqual(pitch, vehicle.Pitch);
+        Assert.AreEqual(roll, vehicle.Roll);
+    }
+
+    [TestMethod]
+    public void SlidingRockingReversesAndRemainsBounded()
+    {
+        var vehicle = aircraft.Vehicle;
+        vehicle.Pitch = 0.2f;
+        vehicle.Roll = -0.3f;
+        locomotor.StartMoving(Locomotor.Mode.Sliding, new Vector2(70f, 0f));
+        SuddenStopAfter(100f);
+        bool pitchPositive = false, pitchNegative = false, rollPositive = false, rollNegative = false;
+        while (locomotor.CurrentMoveMode == Locomotor.Mode.Sliding)
+        {
+            locomotor.UpdatePlaySite(Step(0.02));
+            float pitchChange = vehicle.Pitch - 0.2f;
+            float rollChange = vehicle.Roll + 0.3f;
+            Assert.IsLessThanOrEqualTo(MathHelper.ToRadians(2.5f) + 0.00001f, Math.Abs(pitchChange));
+            Assert.IsLessThanOrEqualTo(MathHelper.ToRadians(3f) + 0.00001f, Math.Abs(rollChange));
+            pitchPositive |= pitchChange > 0.001f;
+            pitchNegative |= pitchChange < -0.001f;
+            rollPositive |= rollChange > 0.001f;
+            rollNegative |= rollChange < -0.001f;
+        }
+        Assert.IsTrue(pitchPositive && pitchNegative && rollPositive && rollNegative);
     }
 
     [TestMethod]
@@ -375,7 +463,7 @@ public sealed class AircraftSlidingTests
         locomotor.UpdatePlaySite(Step(0.2));
         Assert.AreEqual(101f, aircraft.PlaySiteLocation.X, 0.001f);
         Assert.AreEqual(Locomotor.Mode.None, locomotor.CurrentMoveMode);
-        Assert.IsGreaterThan(GameData.Instance.Constants.AircraftCrash.SuddenStopYaw, Math.Abs(aircraft.Rotation));
+        Assert.AreEqual(0.275f + 1f / 200f, Math.Abs(aircraft.Rotation), 0.00001f);
     }
 
     [TestMethod]
@@ -383,6 +471,10 @@ public sealed class AircraftSlidingTests
     {
         locomotor.StartMoving(Locomotor.Mode.Sliding, new Vector2(20f, 0f));
         SuddenStopAfter(0.2f);
+        locomotor.UpdatePlaySite(Step(0.1));
+        float pitchBefore = aircraft.Vehicle.Pitch;
+        float rollBefore = aircraft.Vehicle.Roll;
+        float distanceBefore = aircraft.PlaySiteLocation.X - 100f;
         using var stream = new MemoryStream();
         var sn = new Snapshotter { mode = Snapshotter.Mode.Save };
         typeof(Snapshotter).GetField("m_writer", AnyInstance)!.SetValue(sn, new BinaryWriter(stream));
@@ -407,9 +499,12 @@ public sealed class AircraftSlidingTests
         Assert.AreSame(locomotor, locomotor.SlidingLocomotor.Parent);
         Assert.AreEqual(Locomotor.Mode.Sliding, locomotor.CurrentMoveMode);
         locomotor.UpdatePlaySite(Step(0.1));
-        Assert.AreEqual(Locomotor.Mode.Sliding, locomotor.CurrentMoveMode);
-        locomotor.UpdatePlaySite(Step(0.1));
         Assert.AreEqual(Locomotor.Mode.None, locomotor.CurrentMoveMode);
+        float distanceAfter = aircraft.PlaySiteLocation.X - 100f;
+        float expectedPitch = pitchBefore + MathHelper.ToRadians(2.5f) * (MathF.Sin(distanceAfter * MathHelper.TwoPi / 40f) - MathF.Sin(distanceBefore * MathHelper.TwoPi / 40f));
+        float expectedRoll = rollBefore + MathHelper.ToRadians(3f) * (MathF.Sin(distanceAfter * MathHelper.TwoPi / 60f) - MathF.Sin(distanceBefore * MathHelper.TwoPi / 60f));
+        Assert.AreEqual(expectedPitch, aircraft.Vehicle.Pitch, 0.00001f);
+        Assert.AreEqual(expectedRoll, aircraft.Vehicle.Roll, 0.00001f);
         Assert.IsGreaterThan(GameData.Instance.Constants.AircraftCrash.SuddenStopYaw, Math.Abs(aircraft.Rotation));
     }
 }

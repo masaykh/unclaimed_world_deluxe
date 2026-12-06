@@ -1455,8 +1455,9 @@ namespace UWGame.SimSide.Entities.Containers.Components
             drivenByID = sn.DoEntityID(drivenByID);
             snapshotPassengers = sn.DoList(snapshotPassengers);
             PassengerItinerary = sn.DoList(PassengerItinerary);
-            sn.DoFloat(Pitch);
-            sn.DoFloat(Roll);
+            // BASE: restore orientation as well as writing it, including an aircraft's crash tilt.
+            Pitch = sn.DoFloat(Pitch);
+            Roll = sn.DoFloat(Roll);
             Slots = sn.DoList(Slots);
             sn.DoInt32(WaitingForPassengers);
 

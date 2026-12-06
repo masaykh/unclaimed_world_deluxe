@@ -67,6 +67,15 @@ namespace UWGame.SimSide.Entities.Locomotors
             Parent.Parent.SetRotationAndDir(Parent.Parent.Rotation + yawSpeed * actualDistance / initialSpeed);
             if (actualDistance > 0f)
             {
+                // NEW: bounded rocking follows actual slide distance, retaining the impact tilt at rest.
+                float distanceBefore = (initialSpeed * initialSpeed - speed * speed) / (2f * deceleration);
+                float distanceAfter = distanceBefore + actualDistance;
+                var vehicle = Parent.Parent.Vehicle;
+                if (vehicle != null)
+                {
+                    vehicle.Pitch += MathHelper.ToRadians(2.5f) * ((float)Math.Sin(distanceAfter * MathHelper.TwoPi / 40f) - (float)Math.Sin(distanceBefore * MathHelper.TwoPi / 40f));
+                    vehicle.Roll += MathHelper.ToRadians(3f) * ((float)Math.Sin(distanceAfter * MathHelper.TwoPi / 60f) - (float)Math.Sin(distanceBefore * MathHelper.TwoPi / 60f));
+                }
                 float dustFactor = The.Map.GetTile(Parent.Parent.MapPosition.Value).GetDustFactor();
                 float intensity = AircraftCrash.SlidingDustIntensity(actualDistance / movingTime,
                     Parent.Parent.EntityType.LocomotorType.SlidingLocomotorType.Friction, dustFactor);

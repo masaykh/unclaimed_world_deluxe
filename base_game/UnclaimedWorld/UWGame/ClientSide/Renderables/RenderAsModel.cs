@@ -612,7 +612,12 @@ namespace UWGame.ClientSide.Renderables
                 previousLocation = location;
                 previousFacingNormal = facingNormal;
             }
-            ComputeMatricesForDrawing(transformations, scale, location, facingNormal, base.Parent.Rotation, null, null);
+            // NEW: aircraft pitch and roll, including crash tilt, drive the existing model transform.
+            var vehicle = base.ParentEntity?.Vehicle;
+            bool isVehicle = vehicle != null;
+            float rotation = isVehicle ? Common.VectorToAngle(facingNormal) : base.Parent.Rotation;
+            ComputeMatricesForDrawing(transformations, scale, location, facingNormal, rotation,
+                isVehicle ? vehicle.Roll : null, isVehicle ? vehicle.Pitch : null);
         }
 
         // original source:

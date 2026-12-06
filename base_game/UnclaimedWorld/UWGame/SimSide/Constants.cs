@@ -320,10 +320,17 @@ namespace UWGame.SimSide.ConstantsComponents
 
 		public float EjectionThresholdG = 8f;
 
+		// NEW: while falling, the aircraft tumbles at a constant random rate per axis, radians/s.
+		// The rate is picked per fall between this fraction of the maximum and the maximum, in a random direction.
+		public float FallTumbleMinimumFraction = 0.4f;
+		public float FallTumbleMaxPitchRate = 0.2f;
+		public float FallTumbleMaxRollRate = 0.26f;
+		public float FallTumbleMaxYawRate = 0.26f;
+
 		// NEW: common slide physics; friction and yaw response belong to the aircraft type.
 		public float MinimumSlideSpeed = 10f;
-		public float SlideYawReferenceSpeed = 100f;
+		public float SlideYawReferenceSpeed = 200f;
 		public float SuddenSlideStopRate = 0.15f;
-		public float SuddenStopYaw = 0.55f;
+		public float SuddenStopYaw = 0.275f;
 	}
 }

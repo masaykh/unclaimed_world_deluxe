@@ -6,7 +6,7 @@ namespace UWGame.SimSide.Entities.Locomotors
         /// <summary>Dimensionless kinetic friction coefficient.</summary>
         public float Friction = 0.45f;
 
-        /// <summary>Initial yaw speed in radians per second at 100 px/s.</summary>
+        /// <summary>Initial yaw speed in radians per second at the configured reference speed.</summary>
         public float YawSpeed = 0.6f;
     }
 }

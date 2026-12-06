@@ -90,6 +90,7 @@ namespace UWGame.SimSide.Entities.Locomotors
 //            this.OwnerOfCarcass;      //TODO
 //            this.Parent;              //TODO 
             this.velocity = sn.DoVector3(velocity);
+            this.tumbleRates = sn.DoVector3(tumbleRates);
 
             return this;
         }
@@ -123,7 +124,20 @@ namespace UWGame.SimSide.Entities.Locomotors
         {
             this.velocity = velocity;
             this.gravity = gravity;
+            // NEW: a falling aircraft tumbles at a constant random rate (pitch, roll, yaw) until it lands.
+            var crash = GameData.Instance.Constants.AircraftCrash;
+            tumbleRates = new Vector3(
+                RandomTumbleRate(crash.FallTumbleMaxPitchRate, crash.FallTumbleMinimumFraction),
+                RandomTumbleRate(crash.FallTumbleMaxRollRate, crash.FallTumbleMinimumFraction),
+                RandomTumbleRate(crash.FallTumbleMaxYawRate, crash.FallTumbleMinimumFraction));
             Parent.CurrentMoveMode = Locomotor.Mode.Ballistic;
+        }
+
+        private static float RandomTumbleRate(float maxRate, float minimumFraction)
+        {
+            var random = The.Sim.GameplayRandomGenerator;
+            float sign = random.NextDouble("BallisticLocomotor") < 0.5 ? -1f : 1f;
+            return sign * maxRate * (minimumFraction + (1f - minimumFraction) * (float)random.NextDouble("BallisticLocomotor"));
         }
 
         public void Launch(Vector3 from, Vector3 velocity)
@@ -175,6 +189,9 @@ namespace UWGame.SimSide.Entities.Locomotors
 
         Vector3 velocity;
 
+        // NEW: X = pitch, Y = roll, Z = yaw, radians/s; only set by Drop.
+        Vector3 tumbleRates;
+
         public void MoveTowardsLocation(GameTime elapsed)
         {
             // no lift... arrows also?
@@ -211,6 +228,15 @@ namespace UWGame.SimSide.Entities.Locomotors
             }
 
             Parent.Parent.Location = location;
+
+            // NEW: constant tumble while the aircraft is in the air (including the frame it lands).
+            var fallingVehicle = Parent.Parent.Vehicle;
+            if (fallingVehicle?.Aircraft != null)
+            {
+                fallingVehicle.Pitch += tumbleRates.X * (float)deltaT;
+                fallingVehicle.Roll += tumbleRates.Y * (float)deltaT;
+                Parent.Parent.SetRotationAndDir(Parent.Parent.Rotation + tumbleRates.Z * (float)deltaT);
+            }
 
             if (destinationReached)
             {

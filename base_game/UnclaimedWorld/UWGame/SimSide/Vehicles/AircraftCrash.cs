@@ -26,7 +26,7 @@ public static class AircraftCrash
     // sliding with frictional work per second. Terrain moisture suppresses both.
     public static float ImpactDustIntensity(float verticalSpeed, float dustFactor)
     {
-        return MathHelper.Clamp(Severity(verticalSpeed), 0f, 1f) * MathHelper.Clamp(dustFactor, 0f, 1f);
+        return 2f * MathHelper.Clamp(Severity(verticalSpeed), 0f, 1f) * MathHelper.Clamp(dustFactor, 0f, 1f);
     }
 
     public static float SlidingDustIntensity(float speed, float friction, float dustFactor)
@@ -169,6 +169,14 @@ public static class AircraftCrash
 
         // Entity.DoDamage applies the same amount to every part; roll separately for each leaf.
         DamageAircraft(aircraft, GameData.Instance.Constants.AircraftCrash.AircraftDamageAtReferenceSpeed * severity);
+
+        // NEW: a crash leaves a small, independently randomized tilt on each axis.
+        if (aircraft.Vehicle != null)
+        {
+            const float maxTiltChange = MathHelper.Pi / 36f; // five degrees
+            aircraft.Vehicle.Pitch += maxTiltChange * (2f * (float)The.Sim.GameplayRandomGenerator.NextDouble("AircraftCrash") - 1f);
+            aircraft.Vehicle.Roll += maxTiltChange * (2f * (float)The.Sim.GameplayRandomGenerator.NextDouble("AircraftCrash") - 1f);
+        }
     }
 
     private static void DamageAircraft(Entity aircraft, float damage)

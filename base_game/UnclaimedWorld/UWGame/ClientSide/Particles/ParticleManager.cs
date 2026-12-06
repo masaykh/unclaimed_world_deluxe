@@ -356,7 +356,8 @@ namespace UWGame.ClientSide.Particles
             renderable.Location = position;
             ParticleEmitter emitter = system.AddEmitter(renderable, scale, null, Vector2.Zero);
             emitter.Intensity = intensity;
-            emitter.AddParticles(scale, position.ToVector2(), lifetimeFactor);
+            // NEW: a harder impact throws up a thicker cloud, not only bigger puffs.
+            emitter.AddParticles(scale, position.ToVector2(), lifetimeFactor, 1f + 4f * MathHelper.Clamp(intensity, 0f, 1f));
             TerrainTile tile = The.Map.GetTile(MapManager.WorldPosToTile(position));
             tile.AddRenderable(renderable);
             aircraftImpactDust.Add((renderable, tile, The.Sim.TotalUnPausedGameTimeInSeconds + system.ParticleSystemType.maxLifetime * lifetimeFactor));

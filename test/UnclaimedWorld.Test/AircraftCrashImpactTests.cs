@@ -117,6 +117,68 @@ public sealed class AircraftCrashImpactTests
     }
 
     [TestMethod]
+    public void ImpactAddsSmallIndependentPitchAndRollChanges()
+    {
+        var vehicle = (VehicleContainer)RuntimeHelpers.GetUninitializedObject(typeof(VehicleContainer));
+        aircraft.Contains = vehicle;
+        const float initialPitch = 0.2f;
+        const float initialRoll = -0.3f;
+        float maxChange = MathF.PI / 36f;
+        bool pitchPositive = false, pitchNegative = false, rollPositive = false, rollNegative = false;
+        bool differentChanges = false;
+
+        for (int i = 0; i < 100; i++)
+        {
+            vehicle.Pitch = initialPitch;
+            vehicle.Roll = initialRoll;
+            firstPart.NonLivingEntity.Condition = 100f;
+            secondPart.NonLivingEntity.Condition = 100f;
+            AircraftCrash.Impact(aircraft, 60f);
+            float pitchChange = vehicle.Pitch - initialPitch;
+            float rollChange = vehicle.Roll - initialRoll;
+            Assert.IsLessThanOrEqualTo(maxChange + 0.000001f, MathF.Abs(pitchChange));
+            Assert.IsLessThanOrEqualTo(maxChange + 0.000001f, MathF.Abs(rollChange));
+            pitchPositive |= pitchChange > 0f;
+            pitchNegative |= pitchChange < 0f;
+            rollPositive |= rollChange > 0f;
+            rollNegative |= rollChange < 0f;
+            differentChanges |= MathF.Abs(pitchChange - rollChange) > 0.0001f;
+        }
+
+        Assert.IsTrue(pitchPositive && pitchNegative && rollPositive && rollNegative);
+        Assert.IsTrue(differentChanges);
+        vehicle.Pitch = initialPitch;
+        vehicle.Roll = initialRoll;
+        AircraftCrash.Impact(aircraft, 0f);
+        Assert.AreEqual(initialPitch, vehicle.Pitch);
+        Assert.AreEqual(initialRoll, vehicle.Roll);
+    }
+
+    [TestMethod]
+    public void VehicleOrientationSurvivesSnapshotRoundTrip()
+    {
+        var vehicle = (VehicleContainer)RuntimeHelpers.GetUninitializedObject(typeof(VehicleContainer));
+        vehicle.Parent = aircraft;
+        vehicle.Passengers = new List<Entity>();
+        vehicle.Pitch = 0.12f;
+        vehicle.Roll = -0.07f;
+        using var stream = new MemoryStream();
+        var writer = new Snapshotter { mode = Snapshotter.Mode.Save };
+        typeof(Snapshotter).GetField("m_writer", AnyInstance)!.SetValue(writer, new BinaryWriter(stream));
+        vehicle.DoSnapshot(writer);
+
+        stream.Position = 0;
+        var reader = new Snapshotter { mode = Snapshotter.Mode.Load };
+        typeof(Snapshotter).GetField("m_reader", AnyInstance)!.SetValue(reader, new BinaryReader(stream));
+        var loaded = (VehicleContainer)RuntimeHelpers.GetUninitializedObject(typeof(VehicleContainer));
+        loaded.DoSnapshot(reader);
+
+        Assert.AreEqual(stream.Length, stream.Position);
+        Assert.AreEqual(vehicle.Pitch, loaded.Pitch);
+        Assert.AreEqual(vehicle.Roll, loaded.Roll);
+    }
+
+    [TestMethod]
     public void OccupantsCanBeInjuredOrUnscathedAndCargoTakesDamage()
     {
         var passenger = NewEntity(9704);
