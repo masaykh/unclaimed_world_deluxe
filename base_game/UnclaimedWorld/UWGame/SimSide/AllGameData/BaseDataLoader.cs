@@ -7157,8 +7157,14 @@ public class BaseDataLoader : DataLoader
 				KeyName = "robotDriveEngineMedium",
 				Sound = "activities/robots/robotDriveEngineMedium",
 				Volume = 0.5f
-			}
-		};
+			},
+            new SoundData
+            {
+                KeyName = "skimmer",
+                Sound = "vehicles/skimmer",
+                Volume = 1f
+            }
+        };
 	}
 
 	protected override List<HelpTopic> InitHelpTopics()

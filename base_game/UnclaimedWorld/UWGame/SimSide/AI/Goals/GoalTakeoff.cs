@@ -10,6 +10,7 @@ using UWGame.SimSide.Snapshots;
 using UWGame.SimSide.Entities.Containers;
 using UWGame.SimSide.Entities.Containers.Components;//TODO DECOUPLE
 using UWGame.SimSide.Systems.Triggers;
+using Xclna.Xna.Animation;
 namespace UWGame.SimSide.AI.Goals
 {
     public class GoalTakeoff : CompositeGoal
@@ -378,6 +379,7 @@ namespace UWGame.SimSide.AI.Goals
             {
                 Aircraft.Renderable.RenderAsModel.AnimatedModel.ModelAnimator.ShowMesh("propeller_left", false);
                 Aircraft.Renderable.RenderAsModel.AnimatedModel.ModelAnimator.ShowMesh("propeller_right", false);
+                StartSkimmerSound(Aircraft);
 
                 float desiredMoveSpeed = Aircraft.EntityType.LocomotorType.VTOLLocomotorType.MaxVerticalMoveSpeed;
 
@@ -400,6 +402,27 @@ namespace UWGame.SimSide.AI.Goals
              ExitIfFailedOrCompleted();
 
              return Status;*/
+        }
+
+        // NEW: Keep the engine loop attached to the aircraft renderable so it remains spatialized as it moves.
+        public static void StartSkimmerSound(Entity aircraft)
+        {
+            var sound = GameData.Instance.AllSoundData["skimmer"];
+            var currentSound = aircraft.Renderable.StateSoundPlaying;
+            if (currentSound == null || currentSound.Item1 != sound)
+            {
+                aircraft.Renderable.AdoptStateSound(sound, currentSound?.Item1, Looping.Yes);
+            }
+        }
+
+        public static void StopSkimmerSound(Entity aircraft)
+        {
+            var sound = GameData.Instance.AllSoundData["skimmer"];
+            var currentSound = aircraft.Renderable.StateSoundPlaying;
+            if (currentSound != null && currentSound.Item1 == sound)
+            {
+                aircraft.Renderable.AdoptStateSound(null, sound, Looping.No);
+            }
         }
 
         public static void AddSkimmerDust(Entity aircraft)

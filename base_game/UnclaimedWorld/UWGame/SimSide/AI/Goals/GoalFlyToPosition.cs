@@ -146,6 +146,7 @@ namespace UWGame.SimSide.AI.Goals
             // NEW: steering and movement belong to the VTOL locomotor.
             Aircraft.Locomotor.VTOLLocomotor.SelectSteeringType(destinationPoint);
             Status = Status.Active;
+            GoalTakeoff.StartSkimmerSound(Aircraft);
 
 
 
@@ -180,6 +181,7 @@ namespace UWGame.SimSide.AI.Goals
                if (Status == Status.Active)
                {*/
             float elapsedTime = (float)elapsed.ElapsedGameTime.TotalSeconds;
+            GoalTakeoff.StartSkimmerSound(Aircraft);
 
             if (!isAtTarget)
             {
@@ -210,6 +212,7 @@ namespace UWGame.SimSide.AI.Goals
             {
                 if (Aircraft.Locomotor.VTOLLocomotor.LevelOut(elapsedTime))
                 {
+                    GoalTakeoff.StopSkimmerSound(Aircraft);
                     Status = Status.Completed;
                 }
             }
@@ -255,6 +258,7 @@ namespace UWGame.SimSide.AI.Goals
                 return true;
             }
             // Nothing else suitable: fail, and GoalThink chooses again (Lars: "Yes, fail the goal").
+            GoalTakeoff.StopSkimmerSound(Aircraft);
             StoppingSpot.SayNoSpot(entity);
             Status = Status.Failed;
             return false;

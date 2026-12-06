@@ -21,6 +21,12 @@
 /processorParam:Quality=Best
 /build:Sounds/activities/weapons/arrowImpact1a.wav
 
+#begin Sounds/vehicles/skimmer.wav
+/importer:WavImporter
+/processor:SoundEffectProcessor
+/processorParam:Quality=Best
+/build:Sounds/vehicles/skimmer.wav
+
 #begin TimeOfDayAndLightsources.fx
 /importer:EffectImporter
 /processor:EffectProcessor
