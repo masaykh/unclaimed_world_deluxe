@@ -146,10 +146,8 @@ namespace UWGame.SimSide.AI.Goals
             // NEW: steering and movement belong to the VTOL locomotor.
             Aircraft.Locomotor.VTOLLocomotor.SelectSteeringType(destinationPoint);
             Status = Status.Active;
-            GoalTakeoff.StartSkimmerSound(Aircraft);
-
-
-
+            // BASE: publish flight state; Renderable starts its configured engine loop on the client.
+            Aircraft.Renderable.AddParallelAnimationCondition(FlightSoundCondition());
 
             Aircraft.Renderable.StartAdditionalAnimation("raiselandinggear", Playback.Forwards, StartingPoint.Current, BlendMode.Normal); //TODO DECOUPLE
 
@@ -176,7 +174,6 @@ namespace UWGame.SimSide.AI.Goals
                if (Status == Status.Active)
                {*/
             float elapsedTime = (float)elapsed.ElapsedGameTime.TotalSeconds;
-            GoalTakeoff.StartSkimmerSound(Aircraft);
 
             if (!isAtTarget)
             {
@@ -207,7 +204,6 @@ namespace UWGame.SimSide.AI.Goals
             {
                 if (Aircraft.Locomotor.VTOLLocomotor.LevelOut(elapsedTime))
                 {
-                    GoalTakeoff.StopSkimmerSound(Aircraft);
                     Status = Status.Completed;
                 }
             }
@@ -226,6 +222,25 @@ namespace UWGame.SimSide.AI.Goals
         /// nothing to do then flies home (GoalTakeFive.TryFlyHome).
         /// OPEN (issue #33, question 3): fail, or hover and keep looking for a while.
         /// </summary>
+        private static AnimConditions FlightSoundCondition()
+        {
+            return new AnimConditions
+            {
+                Action = AnimAction.Moving,
+                Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Airborne)
+            };
+        }
+
+        // BASE: removing the flight condition lets Renderable stop its configured engine loop.
+        public override void Deactivate()
+        {
+            if (Aircraft != null)
+            {
+                Aircraft.Renderable.RemoveParallelAnimationCondition(FlightSoundCondition());
+            }
+            base.Deactivate();
+        }
+
         private bool RecheckSpot(float elapsedTime, float distToTarget)
         {
             secondsToRecheck -= elapsedTime;
@@ -253,7 +268,6 @@ namespace UWGame.SimSide.AI.Goals
                 return true;
             }
             // Nothing else suitable: fail, and GoalThink chooses again (Lars: "Yes, fail the goal").
-            GoalTakeoff.StopSkimmerSound(Aircraft);
             StoppingSpot.SayNoSpot(entity);
             Status = Status.Failed;
             return false;

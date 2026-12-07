@@ -139,6 +139,7 @@ namespace UWGame.ClientSide.Renderables
         Electronic,		//Using electronic components    
 
         Inactive,       // inactive robots mostly
+        Airborne,       // BASE: identifies flight for client-side vehicle animation and sound conditions
         //        Prone,        Low  
         //        Strafing,     Moving | slow | left, ! turning
         //        Ruined,       Damaged | Extreme
@@ -2707,6 +2708,49 @@ namespace UWGame.ClientSide.Renderables
         /// </summary>
         public Tuple<SoundData, SoundEffectInstance> StateSoundPlaying; // List<SoundEffectInstance> ActionSounds;
 
+        // BASE: parallel animation sounds have an independent lifetime from the main animation state sound.
+        private readonly Dictionary<AnimConditionInfo, Tuple<SoundData, SoundEffectInstance>> parallelAnimationSounds = new Dictionary<AnimConditionInfo, Tuple<SoundData, SoundEffectInstance>>();
+
+        public void ApplyParallelAnimationSound(AnimConditionInfo animation, bool active)
+        {
+            if (animation == null)
+                return;
+
+            if (!active)
+            {
+                if (parallelAnimationSounds.TryGetValue(animation, out Tuple<SoundData, SoundEffectInstance> playing))
+                {
+                    parallelAnimationSounds.Remove(animation);
+                    if (playing.Item2 != null && playing.Item2.State == SoundState.Playing)
+                    {
+                        The.Client.AudioManager.StopSound(playing.Item1, playing.Item2);
+                    }
+                }
+                return;
+            }
+
+            SoundData[] sounds = animation.SoundAndAnimationSet?.SoundData;
+            if (sounds == null || sounds.Length == 0)
+                return;
+
+            if (parallelAnimationSounds.TryGetValue(animation, out Tuple<SoundData, SoundEffectInstance> existing)
+                && existing.Item2?.State == SoundState.Playing)
+            {
+                return;
+            }
+
+            SoundData sound = sounds[The.Client.ClientRandomGenerator.Random.Next(sounds.Length)];
+            if (sound == null)
+                return;
+
+            SoundEffectInstance instance = The.Client.AudioManager.PlayWorldSound(sound,
+                new WorldLocation(Location.Value), fadeProgress, animation.Looping == Looping.Yes);
+            if (instance != null)
+            {
+                parallelAnimationSounds[animation] = new Tuple<SoundData, SoundEffectInstance>(sound, instance);
+            }
+        }
+
         /// <summary>
         /// these sounds are not looping and there can be multiple playing at the same time.
         /// for instance impact sounds when fighting
@@ -3832,6 +3876,11 @@ namespace UWGame.ClientSide.Renderables
                 {
                     UpdateSoundDirectionAndDistance(item);
                 }
+            }
+
+            foreach (var item in parallelAnimationSounds.Values)
+            {
+                UpdateSoundDirectionAndDistance(item);
             }
         }
 

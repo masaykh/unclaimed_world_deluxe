@@ -390,8 +390,7 @@ namespace UWGame.SimSide.AI.Goals
 
             if (Status == Status.Completed)
             {
-                StartSkimmerSound(Aircraft);
-
+                // BASE: GoalFlyToPosition owns the airborne animation condition that starts the engine loop.
                 float desiredMoveSpeed = Aircraft.EntityType.LocomotorType.VTOLLocomotorType.MaxVerticalMoveSpeed;
 
 
@@ -413,27 +412,6 @@ namespace UWGame.SimSide.AI.Goals
              ExitIfFailedOrCompleted();
 
              return Status;*/
-        }
-
-        // NEW: Keep the engine loop attached to the aircraft renderable so it remains spatialized as it moves.
-        public static void StartSkimmerSound(Entity aircraft)
-        {
-            var sound = GameData.Instance.AllSoundData["skimmer"];
-            var currentSound = aircraft.Renderable.StateSoundPlaying;
-            if (currentSound == null || currentSound.Item1 != sound)
-            {
-                aircraft.Renderable.AdoptStateSound(sound, currentSound?.Item1, Looping.Yes);
-            }
-        }
-
-        public static void StopSkimmerSound(Entity aircraft)
-        {
-            var sound = GameData.Instance.AllSoundData["skimmer"];
-            var currentSound = aircraft.Renderable.StateSoundPlaying;
-            if (currentSound != null && currentSound.Item1 == sound)
-            {
-                aircraft.Renderable.AdoptStateSound(null, sound, Looping.No);
-            }
         }
 
         public static void AddSkimmerDust(Entity aircraft)

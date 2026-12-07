@@ -1004,7 +1004,7 @@ public class BaseDataLoader : DataLoader
 			{
 				AssetName = "skimmer",
 				ModelScale = 1.3f,
-				// BASE: show propellers during the start and stop clips, and hide them between flights.
+				// BASE: show propellers during start and stop clips, hide them in flight, and bind the engine loop to flight state.
 				ParallelAnimations = new AnimConditionInfo[]
 				{
 					new AnimConditionInfo
@@ -1036,6 +1036,16 @@ public class BaseDataLoader : DataLoader
 						SoundAndAnimationSet = new RandomSoundAndAnimationSet { BaseAnimations = new[] { "propeller_left_stop" } },
 						MeshesToShow = new[] { "propeller_left" },
 						BlendMode = BlendMode.Additive, Looping = Looping.No
+					},
+					new AnimConditionInfo
+					{
+						ConditionSet = new AnimConditions
+						{
+							Action = AnimAction.Moving,
+							Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Airborne)
+						},
+						SoundAndAnimationSet = new RandomSoundAndAnimationSet { Sounds = new[] { "skimmer" } },
+						Looping = Looping.Yes
 					},
 					// Close each door by reversing its entry clip from its current pose; preserve that pose if interrupted.
 					new AnimConditionInfo

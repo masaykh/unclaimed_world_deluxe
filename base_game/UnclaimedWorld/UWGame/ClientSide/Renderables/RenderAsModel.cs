@@ -2676,11 +2676,15 @@ namespace UWGame.ClientSide.Renderables
             // Multiple identical requests share one definition and one playback; it stays active
             // until no condition set selects it. The main animation state is matched separately.
             var desired = new HashSet<AnimConditionInfo>();
+            // BASE: a parallel condition can request client-side sound without selecting an animation clip.
             foreach (AnimConditions condition in Renderable.ParallelAnimationConditions)
             {
                 AnimConditionInfo match = RenderAsModelType.FindBestParallelAnimInfo(condition);
-                if (match?.SoundAndAnimationSet?.BaseAnimations?.Length > 0)
+                if (match != null && (match.SoundAndAnimationSet?.BaseAnimations?.Length > 0
+                    || match.SoundAndAnimationSet?.SoundData?.Length > 0))
+                {
                     desired.Add(match);
+                }
             }
 
             foreach (var animation in activeParallelAnimations.Keys.ToArray())
@@ -2690,8 +2694,9 @@ namespace UWGame.ClientSide.Renderables
                     string key = activeParallelAnimations[animation];
                     activeParallelAnimations.Remove(animation);
                     Renderable.ApplyAnimationMeshVisibilityOnExit(animation);
+                    Renderable.ApplyParallelAnimationSound(animation, active: false);
                     // A different active definition may still be using the same controller.
-                    if (activeParallelAnimations.Values.Contains(key))
+                    if (key == null || activeParallelAnimations.Values.Contains(key))
                         continue;
                     AnimationController controller = AnimatedModel.ModelAnimator.GetAnimControllerFromKey(key);
                     AnimationTrack track = additionalAnimationTracks.Find(item =>
@@ -2716,10 +2721,15 @@ namespace UWGame.ClientSide.Renderables
                 if (activeParallelAnimations.ContainsKey(animation))
                     continue;
                 string[] keys = animation.SoundAndAnimationSet.BaseAnimations;
-                string key = keys[The.Client.ClientRandomGenerator.Random.Next(keys.Length)];
-                StartIndependentAnimation(key, animation.Playback, animation.StartingPoint, animation.BlendMode,
-                    animation.SpeedFactor, animation.Looping, animation.StartingPointInSeconds);
+                string key = null;
+                if (keys?.Length > 0)
+                {
+                    key = keys[The.Client.ClientRandomGenerator.Random.Next(keys.Length)];
+                    StartIndependentAnimation(key, animation.Playback, animation.StartingPoint, animation.BlendMode,
+                        animation.SpeedFactor, animation.Looping, animation.StartingPointInSeconds);
+                }
                 Renderable.ApplyAnimationMeshVisibility(animation);
+                Renderable.ApplyParallelAnimationSound(animation, active: true);
                 activeParallelAnimations.Add(animation, key);
             }
         }
