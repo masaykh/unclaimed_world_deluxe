@@ -345,6 +345,39 @@ namespace UWGame.ClientSide.Renderables
             }
         }
 
+        // BASE: keep model mesh visibility changes on the client-side renderable.
+        public void ApplyAnimationMeshVisibility(AnimConditionInfo animation)
+        {
+            if (animation == null || RenderAsModel?.AnimatedModel?.ModelAnimator == null)
+                return;
+
+            if (animation.MeshesToShow != null)
+            {
+                foreach (string mesh in animation.MeshesToShow)
+                {
+                    RenderAsModel.AnimatedModel.ModelAnimator.ShowMesh(mesh, true);
+                }
+            }
+            if (animation.MeshesToHide != null)
+            {
+                foreach (string mesh in animation.MeshesToHide)
+                {
+                    RenderAsModel.AnimatedModel.ModelAnimator.ShowMesh(mesh, false);
+                }
+            }
+        }
+
+        public void ApplyAnimationMeshVisibilityOnExit(AnimConditionInfo animation)
+        {
+            if (animation?.MeshesToHideOnExit == null || RenderAsModel?.AnimatedModel?.ModelAnimator == null)
+                return;
+
+            foreach (string mesh in animation.MeshesToHideOnExit)
+            {
+                RenderAsModel.AnimatedModel.ModelAnimator.ShowMesh(mesh, false);
+            }
+        }
+
         /// <summary>
         /// current state flags for structures, trees and other non-animated entities        
         /// </summary>

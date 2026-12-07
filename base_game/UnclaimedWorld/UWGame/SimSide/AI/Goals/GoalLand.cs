@@ -165,12 +165,12 @@ namespace UWGame.SimSide.AI.Goals
                 // Put the aircraft on the ground; the pilot is contained by it.
                 Aircraft.Location = new Vector3(Aircraft.PlaySiteLocation.X, Aircraft.PlaySiteLocation.Y, 0f);
 
-                // stop engines. don't wait for them to stop before getting out...
-                Aircraft.Renderable.RenderAsModel.AnimatedModel.ModelAnimator.ShowMesh("propeller_left", true);
-                Aircraft.Renderable.RenderAsModel.AnimatedModel.ModelAnimator.ShowMesh("propeller_right", true);
-
-                Aircraft.Renderable.StartAdditionalAnimation("propeller_right_stop", Playback.Forwards, StartingPoint.FromBeginning, BlendMode.Normal); //TODO DECOUPLE
-                Aircraft.Renderable.StartAdditionalAnimation("propeller_left_stop", Playback.Forwards, StartingPoint.FromBeginning, BlendMode.Normal); //TODO DECOUPLE
+                // BASE: request the propeller stop clips through animation conditions, without waiting
+                // for the client animations before passengers can get out.
+                foreach (AnimConditions condition in GoalTakeoff.LandingAnimationConditions())
+                {
+                    Aircraft.Renderable.AddParallelAnimationCondition(condition);
+                }
 
                 // BASE: complete passenger rides only after landing at their requested destination.
                 for (int i = vehicleComponent.PassengerItinerary.Count - 1; i >= 0; i--)

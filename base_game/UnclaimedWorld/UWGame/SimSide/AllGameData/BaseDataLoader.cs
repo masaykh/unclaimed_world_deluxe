@@ -1004,19 +1004,37 @@ public class BaseDataLoader : DataLoader
 			{
 				AssetName = "skimmer",
 				ModelScale = 1.3f,
-				// These independent additive clips match the condition sets requested by GoalTakeoff.
+				// BASE: show propellers during the start and stop clips, and hide them between flights.
 				ParallelAnimations = new AnimConditionInfo[]
 				{
 					new AnimConditionInfo
 					{
 						ConditionSet = new AnimConditions { Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Pre, (int)AnimModifier.Right, (int)AnimModifier.Slow) },
 						SoundAndAnimationSet = new RandomSoundAndAnimationSet { BaseAnimations = new[] { "propeller_right_start" } },
+						MeshesToShow = new[] { "propeller_right" },
+						MeshesToHideOnExit = new[] { "propeller_right" },
 						BlendMode = BlendMode.Additive, Looping = Looping.No
 					},
 					new AnimConditionInfo
 					{
 						ConditionSet = new AnimConditions { Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Pre, (int)AnimModifier.Left, (int)AnimModifier.Slow) },
 						SoundAndAnimationSet = new RandomSoundAndAnimationSet { BaseAnimations = new[] { "propeller_left_start" } },
+						MeshesToShow = new[] { "propeller_left" },
+						MeshesToHideOnExit = new[] { "propeller_left" },
+						BlendMode = BlendMode.Additive, Looping = Looping.No
+					},
+					new AnimConditionInfo
+					{
+						ConditionSet = new AnimConditions { Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Post, (int)AnimModifier.Right, (int)AnimModifier.Slow) },
+						SoundAndAnimationSet = new RandomSoundAndAnimationSet { BaseAnimations = new[] { "propeller_right_stop" } },
+						MeshesToShow = new[] { "propeller_right" },
+						BlendMode = BlendMode.Additive, Looping = Looping.No
+					},
+					new AnimConditionInfo
+					{
+						ConditionSet = new AnimConditions { Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Post, (int)AnimModifier.Left, (int)AnimModifier.Slow) },
+						SoundAndAnimationSet = new RandomSoundAndAnimationSet { BaseAnimations = new[] { "propeller_left_stop" } },
+						MeshesToShow = new[] { "propeller_left" },
 						BlendMode = BlendMode.Additive, Looping = Looping.No
 					},
 					// Close each door by reversing its entry clip from its current pose; preserve that pose if interrupted.

@@ -2689,6 +2689,7 @@ namespace UWGame.ClientSide.Renderables
                 {
                     string key = activeParallelAnimations[animation];
                     activeParallelAnimations.Remove(animation);
+                    Renderable.ApplyAnimationMeshVisibilityOnExit(animation);
                     // A different active definition may still be using the same controller.
                     if (activeParallelAnimations.Values.Contains(key))
                         continue;
@@ -2718,6 +2719,7 @@ namespace UWGame.ClientSide.Renderables
                 string key = keys[The.Client.ClientRandomGenerator.Random.Next(keys.Length)];
                 StartIndependentAnimation(key, animation.Playback, animation.StartingPoint, animation.BlendMode,
                     animation.SpeedFactor, animation.Looping, animation.StartingPointInSeconds);
+                Renderable.ApplyAnimationMeshVisibility(animation);
                 activeParallelAnimations.Add(animation, key);
             }
         }

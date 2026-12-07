@@ -182,6 +182,13 @@ namespace UWGame.SimSide.AI.Goals
             }
             vehicleComponent = Aircraft.Vehicle;
 
+            // BASE: a completed landing leaves one-shot stop requests on the aircraft; clear them
+            // before a later takeoff so its next landing can request the clips again.
+            foreach (AnimConditions condition in LandingAnimationConditions())
+            {
+                Aircraft.Renderable.RemoveParallelAnimationCondition(condition);
+            }
+
             // NEW (issue #33): leaving the spot it stood on frees it for the others. Only that one -
             // when the flight's landing spot was found before the takeoff, the lock already moved there.
             if (StoppingSpot.TryGetReserved(entity, Aircraft, out Vector3 heldSpot)
@@ -307,6 +314,12 @@ namespace UWGame.SimSide.AI.Goals
             yield return new AnimConditions { Action = AnimAction.Containing, Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Passenger) };
         }
 
+        public static IEnumerable<AnimConditions> LandingAnimationConditions()
+        {
+            yield return new AnimConditions { Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Post, (int)AnimModifier.Right, (int)AnimModifier.Slow) };
+            yield return new AnimConditions { Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Post, (int)AnimModifier.Left, (int)AnimModifier.Slow) };
+        }
+
         // PORT: GoalLand puts an aircraft down at altitude 0; anything above a pixel is still flying.
         public static bool StartsInTheAir(float altitude)
         {
@@ -377,8 +390,6 @@ namespace UWGame.SimSide.AI.Goals
 
             if (Status == Status.Completed)
             {
-                Aircraft.Renderable.RenderAsModel.AnimatedModel.ModelAnimator.ShowMesh("propeller_left", false);
-                Aircraft.Renderable.RenderAsModel.AnimatedModel.ModelAnimator.ShowMesh("propeller_right", false);
                 StartSkimmerSound(Aircraft);
 
                 float desiredMoveSpeed = Aircraft.EntityType.LocomotorType.VTOLLocomotorType.MaxVerticalMoveSpeed;

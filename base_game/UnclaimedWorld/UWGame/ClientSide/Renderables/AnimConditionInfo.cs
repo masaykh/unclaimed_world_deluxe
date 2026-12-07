@@ -61,6 +61,13 @@ public class AnimConditionInfo
 	// For parallel animations, pause at the current pose on exit so a later request can resume from it.
 	public bool HoldOnExit;
 
+	// BASE: apply mesh visibility changes when this animation condition becomes active or ends.
+	public string[] MeshesToShow;
+
+	public string[] MeshesToHide;
+
+	public string[] MeshesToHideOnExit;
+
 	public Looping Looping;
 
 	public float SpeedFactor;
