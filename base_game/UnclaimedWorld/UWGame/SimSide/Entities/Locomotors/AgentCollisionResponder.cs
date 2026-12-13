@@ -103,7 +103,9 @@ namespace UWGame.SimSide.Entities.Locomotors
              CASE 3:
              * I am either walking walking to or standing on a spot someone else wants aswell
              */
-            if (otherEntity.Locomotor != null && otherEntity.Intelligence != null)//Is the collision with a movable objcet
+            if (otherEntity.Locomotor != null
+                && otherEntity.Locomotor.CollisionResponder != null
+                && otherEntity.Intelligence != null)//Is the collision with a movable object
             {
                 ShouldSomeoneWait(otherEntity);//Checks if we should start a queue
             }
@@ -151,6 +153,18 @@ namespace UWGame.SimSide.Entities.Locomotors
 
         private void ShouldSomeoneWait(Entity other)
         {
+            // BASE: collision bounds can include entities whose components are not initialized yet.
+            if (other.Intelligence == null)
+                return;
+
+            Locomotor otherLocomotor = other.Locomotor;
+            Locomotor parentLocomotor = parentEntity.Locomotor;
+            if (otherLocomotor == null
+                || otherLocomotor.CollisionResponder == null
+                || parentLocomotor == null
+                || parentLocomotor.CollisionResponder == null)
+                return;
+
             bool isOtherIdle = other.Intelligence.IsIdle(); // IsEntityIdle(other);
             bool isEntityNearMyDestination = IsEntityNearMyDestination(other);
             bool isEntityHavingSameDestinationAsMe = IsEntityHavingSameDestionationAsMe(other);
@@ -161,15 +175,31 @@ namespace UWGame.SimSide.Entities.Locomotors
             {
                 Entity entityToStop = GetFurthestToDestination(other); //Find the entity furthest away
 
-                if (entityToStop.Locomotor.CollisionResponder.WaitsToGiveRoomToOtherAgent == false)
+                if (entityToStop != null)
                 {
-                    entityToStop.Intelligence.Brain.SendMessage(new Message(Message.MessageTypes.WaitAndMakeRoom));//Tell the other one to wait for you to be done
+                    Locomotor stopLocomotor = entityToStop.Locomotor;
+                    if (stopLocomotor != null
+                        && stopLocomotor.CollisionResponder != null
+                        && entityToStop.Intelligence != null
+                        && entityToStop.Intelligence.Brain != null
+                        && stopLocomotor.CollisionResponder.WaitsToGiveRoomToOtherAgent == false)
+                    {
+                        entityToStop.Intelligence.Brain.SendMessage(new Message(Message.MessageTypes.WaitAndMakeRoom));//Tell the other one to wait for you to be done
+                    }
                 }
             }
         }
 
         private Entity GetFurthestToDestination(Entity other)
         {
+            Locomotor otherLocomotor = other.Locomotor;
+            Locomotor parentLocomotor = parentEntity.Locomotor;
+
+            if (otherLocomotor == null || otherLocomotor.CollisionResponder == null)
+                return parentLocomotor != null && parentLocomotor.CollisionResponder != null ? parentEntity : null;
+            if (parentLocomotor == null || parentLocomotor.CollisionResponder == null)
+                return other;
+
             float otherLengthToDestination = Common.DistanceOctile(other.PlaySiteLocation, Parent.Parent.CurrentMoveTarget);
             float parentLengthToDestination = Common.DistanceOctile(parentEntity.PlaySiteLocation, Parent.Parent.CurrentMoveTarget);
 

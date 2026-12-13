@@ -362,10 +362,7 @@ QueueDebugScenarioCommand(10.0, new UWGame.SimSide.Commands.SetGameSpeed(Speeds.
 ```
 
 This private helper is only permitted while the selected debug scenario is being initialized. It
-cannot queue commands in ordinary games, the map editor, or after scenario setup. `VehicleTest`
-queues a 3×3 stockpile at the starting edge, one third of the map height away, at zero seconds; it
-also queues `Kill` for its colonist at ten seconds. `Kill` derives from `DebugScenarioCommand`,
-which refuses to execute outside a new debug scenario, including when a replay invokes it.
+cannot queue commands in ordinary games, the map editor, or after scenario setup.
 
 The time is absolute **unpaused simulation seconds** since the start of the run, not wall-clock
 seconds. Zero runs on the first controller frame after loading. Commands run on the first controller

@@ -128,8 +128,10 @@ public class PlaceGameEntities
 		LightingTest,
 		VehicleTest,
 		MultipleVehicleTest,
-        AircraftCrashTest
-    }
+		AircraftCrashTest,
+		// NEW: exercise aircraft passenger pickup during a shared trip.
+		AircraftPassengerTest
+	}
 
 	private static Dictionary<DebugScenarios, Tuple<StartDebugScenarioParams, LoadDebugScenario>> loadScenarioFunctions;
 
@@ -160,10 +162,11 @@ public class PlaceGameEntities
 		AddScenario(DebugScenarios.NeedsTest, "d Mezzomap MLo", NeedsTest);
 		AddScenario(DebugScenarios.WeaponsTest, "d Mezzomap MLo", WeaponsTest);
 		AddScenario(DebugScenarios.LightingTest, "d Mezzomap MLo", LightingTest);
-        AddScenario(DebugScenarios.AircraftCrashTest, "9 Milestone Build" /*"d Mezzomap MLo"*/, AircraftCrashTest);
-        AddScenario(DebugScenarios.VehicleTest, "9 Milestone Build" /*"d Mezzomap MLo"*/, AircraftTest);
-        AddScenario(DebugScenarios.MultipleVehicleTest, "9 Milestone Build", MultipleVehicleTest);
-        AddScenario(DebugScenarios.EmptyMap, "d Mezzomap MLo", EmptyMap);
+		AddScenario(DebugScenarios.AircraftCrashTest, "9 Milestone Build" /*"d Mezzomap MLo"*/, AircraftCrashTest);
+		AddScenario(DebugScenarios.AircraftPassengerTest, "9 Milestone Build", AircraftPassengerTest);
+		AddScenario(DebugScenarios.VehicleTest, "9 Milestone Build" /*"d Mezzomap MLo"*/, AircraftTest);
+		AddScenario(DebugScenarios.MultipleVehicleTest, "9 Milestone Build", MultipleVehicleTest);
+		AddScenario(DebugScenarios.EmptyMap, "d Mezzomap MLo", EmptyMap);
 		// PORT FIX, same fault as MapApril2013 below: hard-coded tiles that do not fit the map the
 		// table gives them, so the scenario ends in IndexOutOfRangeException inside GetTile.
 		//
@@ -3744,6 +3747,47 @@ public class PlaceGameEntities
 
         // why does it have Intelligence, and allegiance..?
         AddColonyVehicle(new Entity(GameData.Instance.AllEntityTypes["entity:skimmer"]), new Point(5, 6));
+    }
+
+    // NEW: nearby destinations on a long trip exercise the pickup decision.
+    public static void AircraftPassengerTest()
+    {
+        The.MapUI.ZoomToMapPosition(5, 2);
+        Expedition expedition = new Expedition(The.Sim.PlaySite.PlayerAllegiance, "Start", "Start", MapManager.TileToWorldPos(new Point(5, 5)));
+        PlacePerson("Ward", "Conlan", Reproduction.Male, new Point(5, 7), Color.White, 52f, noSkills: false, "blue1", expedition);
+        PlacePerson("Ines", "Conlan", Reproduction.Female, new Point(4, 7), Color.White, 38f, noSkills: false, "blue1", expedition);
+        PlacePerson("Tomas", "Ahlberg", Reproduction.Male, new Point(6, 7), Color.White, 29f, noSkills: false, "blue1", expedition);
+
+        AddFinishedStructure("structure:sensor", new Point(5, 10), expedition);
+        AddFinishedStructure("structure:sensor", new Point(5, 18), expedition);
+        AddFinishedStructure("structure:sensor", new Point(5, 28), expedition);
+        AddFinishedStructure("structure:sensor", new Point(5, 38), expedition);
+		AddColonyVehicle(new Entity(GameData.Instance.AllEntityTypes["entity:skimmer"]), new Point(5, 8));
+
+		var owner = expedition.OwnedEntities.ID;
+		Point destination = new Point(5, The.Map.mapTileHeight / 3);
+		// NEW: give the pilot a head start before the passenger's scouting job.
+		QueueDebugScenarioCommand(0, new Scout
+		{
+			EntityGroupID = (long)owner,
+            ZoneCommand = new ZoneCommand(new List<TilePos> { new TilePos(destination.X, destination.Y) }, destination)
+        });
+
+
+        Point passengerDestination = new Point(destination.X + 5, destination.Y - 8);
+        QueueDebugScenarioCommand(4, new Scout
+        {
+            EntityGroupID = (long)owner,
+            ZoneCommand = new ZoneCommand(new List<TilePos> { new TilePos(passengerDestination.X, passengerDestination.Y) }, passengerDestination)
+        });
+
+		/*
+        Point localDestination = new Point(8, 9);
+        QueueDebugScenarioCommand(4, new Scout
+        {
+            EntityGroupID = (long)owner,
+            ZoneCommand = new ZoneCommand(new List<TilePos> { new TilePos(localDestination.X, localDestination.Y) }, localDestination)
+        });*/
     }
 
     private static CreateStockpile CreateStockpile(EntityGroupID owner, Point start)

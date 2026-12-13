@@ -182,17 +182,8 @@ namespace UWGame.SimSide.AI.Goals
                     Aircraft.Renderable.AddParallelAnimationCondition(condition);
                 }
 
-                // BASE: complete passenger rides only after landing at their requested destination.
-                for (int i = vehicleComponent.PassengerItinerary.Count - 1; i >= 0; i--)
-                {
-                    Passenger passenger = vehicleComponent.PassengerItinerary[i];
-                    Point dropoffTile = passengerDestination ?? Aircraft.MapPosition.Value;
-                    if (passenger != null && passenger.Entity != null && vehicleComponent.Passengers.Contains(passenger.Entity)
-                        && MapManager.WorldPosToTile(passenger.Destination) == dropoffTile)
-                    {
-                        vehicleComponent.TellPassengerToGetOff(entity, passenger);
-                    }
-                }
+                // NEW: aircraft riders continue on foot from the actual landing spot, even if it changed.
+                ReleaseAircraftPassengers();
 
                 Status = Status.Completed;
             }
@@ -211,6 +202,23 @@ namespace UWGame.SimSide.AI.Goals
 
              return Status;*/
 
+        }
+
+        private void ReleaseAircraftPassengers()
+        {
+            if (!passengerDestination.HasValue)
+            {
+                return;
+            }
+            for (int i = vehicleComponent.PassengerItinerary.Count - 1; i >= 0; i--)
+            {
+                Passenger passenger = vehicleComponent.PassengerItinerary[i];
+                if (passenger != null && !passenger.RendezvousWaypointNumber.HasValue && passenger.Entity != null
+                    && vehicleComponent.Passengers.Contains(passenger.Entity))
+                {
+                    vehicleComponent.TellPassengerToGetOff(entity, passenger);
+                }
+            }
         }
 
     }
