@@ -1,8 +1,10 @@
+using Microsoft.Xna.Framework;
+using SharpDX.Direct3D9;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using Microsoft.Xna.Framework;
 using UWGame.Client.Particles;
+using UWGame.SimSide.AI.Goals;
 using Xclna.Xna.Animation;
 
 namespace UWGame.ClientSide.Renderables;
@@ -57,7 +59,12 @@ public class AnimConditionInfo
 
 	public float SoundFadeOutSeconds;
 
-	public float SoundTransitionGraceSeconds;
+    /// <summary>
+    /// SoundTransitionGraceSeconds is a short delay before stopping a sound when no active animation currently requests it.
+	/// For the skimmer, it’s set to 0.25 seconds on the takeoff and flying conditions.
+    /// It handles gaps between sequential goals.
+    /// </summary>
+    public float SoundTransitionGraceSeconds;
 
 	public Playback Playback;
 
