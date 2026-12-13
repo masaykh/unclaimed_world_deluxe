@@ -25,6 +25,13 @@ public sealed class AdditiveAnimationTests
         public override Matrix GetCurrentBoneTransform(BonePose pose) => transform;
     }
 
+    private sealed class DirtyCountingRenderable : Renderable
+    {
+        public int DirtyCount;
+        public DirtyCountingRenderable() : base(null!, new RenderableType()) { }
+        public override void SetAnimFlagsDirty() => DirtyCount++;
+    }
+
     // Synthetic clips provide deterministic bone transforms without loading model assets.
     private static AnimationController Controller(string name, Matrix transform, string bone = "bone", long elapsed = 500)
     {
@@ -182,7 +189,7 @@ public sealed class AdditiveAnimationTests
         typeof(EntityType).GetProperty("RenderableTypeMode")!.SetValue(type, new RenderableType { RenderAsModelType = new RenderAsModelType { ParallelAnimations = entries } });
         var entity = (Entity)RuntimeHelpers.GetUninitializedObject(typeof(Entity));
         typeof(Entity).GetProperty("EntityType")!.SetValue(entity, type);
-        var renderable = (Renderable)RuntimeHelpers.GetUninitializedObject(typeof(Renderable));
+        var renderable = new Renderable(entity, new RenderableType());
         renderable.AnimConditions = new AnimConditions();
         var model = new RenderAsModel(entity, renderable) { AnimatedModel = new StiffAnimatedModel { ModelAnimator = animator } };
         var tracks = new List<AnimationTrack> { new(animator, AnimationTrack.TrackType.Additional) { Index = 0 }, new(animator, AnimationTrack.TrackType.Additional) { Index = 1 } };
@@ -309,22 +316,50 @@ public sealed class AdditiveAnimationTests
         Assert.AreEqual(1, renderable.ParallelAnimationConditions.Count);
     }
 
-    // Removing one identical request must not remove another or alter the main animation flags.
     [TestMethod]
-    public void DuplicateParallelConditionsAreIndependentOfMainConditions()
+    public void ParallelConditionsAreIdempotentAndIndependentOfMainConditions()
     {
-        var renderable = (Renderable)RuntimeHelpers.GetUninitializedObject(typeof(Renderable));
+        var renderable = new DirtyCountingRenderable();
         renderable.AnimConditions = Condition(AnimAction.Idle, AnimModifier.Crew);
         var request = Condition(null, AnimModifier.Right);
-        renderable.AddParallelAnimationCondition(request);
-        renderable.AddParallelAnimationCondition(request);
+        var equalRequest = Condition(null, AnimModifier.Right);
+        var differentAction = Condition(AnimAction.Moving, AnimModifier.Right);
+        var differentModifiers = Condition(null, AnimModifier.Left);
         renderable.RemoveParallelAnimationCondition(request);
-        Assert.AreEqual(1, renderable.ParallelAnimationConditions.Count);
+        renderable.AddParallelAnimationCondition(request);
+        renderable.AddParallelAnimationCondition(equalRequest);
+        Assert.HasCount(1, renderable.ParallelAnimationConditions);
+        Assert.AreEqual(1, renderable.DirtyCount);
+        renderable.AddParallelAnimationCondition(differentAction);
+        renderable.AddParallelAnimationCondition(differentModifiers);
+        Assert.HasCount(3, renderable.ParallelAnimationConditions);
+        renderable.RemoveParallelAnimationCondition(equalRequest);
+        renderable.RemoveParallelAnimationCondition(request);
+        Assert.HasCount(2, renderable.ParallelAnimationConditions);
+        Assert.AreEqual(4, renderable.DirtyCount);
         Assert.AreEqual(AnimAction.Idle, renderable.AnimConditions.Action);
         Assert.IsTrue(renderable.AnimConditions.Modifiers.Test(AnimModifier.Crew));
         Assert.IsFalse(renderable.AnimConditions.Modifiers.Test(AnimModifier.Right));
-        renderable.RemoveParallelAnimationCondition(request);
-        Assert.AreEqual(0, renderable.ParallelAnimationConditions.Count);
+        renderable.RemoveParallelAnimationCondition(differentAction);
+        renderable.RemoveParallelAnimationCondition(differentModifiers);
+        Assert.IsEmpty(renderable.ParallelAnimationConditions);
+        Assert.AreEqual(6, renderable.DirtyCount);
+    }
+
+    [TestMethod]
+    public void ParallelConditionsCopyModifiersAndTreatNullAsEmpty()
+    {
+        var renderable = new DirtyCountingRenderable();
+        var request = Condition(AnimAction.Moving, AnimModifier.Airborne);
+        renderable.AddParallelAnimationCondition(request);
+        request.Modifiers.Clear(AnimModifier.Airborne);
+        Assert.IsTrue(renderable.ParallelAnimationConditions[0].Modifiers.Test(AnimModifier.Airborne));
+        renderable.AddParallelAnimationCondition(new AnimConditions { Action = AnimAction.Idle, Modifiers = null! });
+        renderable.AddParallelAnimationCondition(Condition(AnimAction.Idle));
+        Assert.HasCount(2, renderable.ParallelAnimationConditions);
+        Assert.AreEqual(2, renderable.DirtyCount);
+        renderable.RemoveParallelAnimationCondition(Condition(AnimAction.Idle));
+        Assert.HasCount(1, renderable.ParallelAnimationConditions);
     }
 
     // A snapshot round trip preserves both independent requests and the ordinary main conditions.
@@ -335,6 +370,11 @@ public sealed class AdditiveAnimationTests
         source.AnimConditions = Condition(AnimAction.Idle, AnimModifier.Crew);
         source.AddParallelAnimationCondition(Condition(null, AnimModifier.Left));
         source.AddParallelAnimationCondition(Condition(AnimAction.Containing, AnimModifier.Passenger));
+        var airborne = Condition(AnimAction.Moving, AnimModifier.Airborne);
+        source.AddParallelAnimationCondition(airborne);
+        // Simulate an older snapshot whose list contained duplicate requests.
+        var savedConditions = (List<AnimConditions>)typeof(Renderable).GetField("parallelAnimationConditions", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(source)!;
+        savedConditions.Add(Condition(AnimAction.Moving, AnimModifier.Airborne));
         using var stream = new MemoryStream();
         var snapshotter = new Snapshotter { mode = Snapshotter.Mode.Save };
         SetField(snapshotter, "m_writer", new BinaryWriter(stream));
@@ -356,10 +396,14 @@ public sealed class AdditiveAnimationTests
         var restored = (Renderable)RuntimeHelpers.GetUninitializedObject(typeof(Renderable));
         snapshot.LoadRenderableWithSnapshotData(restored);
         Assert.AreEqual(stream.Length, stream.Position);
-        Assert.AreEqual(2, restored.ParallelAnimationConditions.Count);
+        Assert.HasCount(3, restored.ParallelAnimationConditions);
         Assert.IsTrue(restored.ParallelAnimationConditions[0].Modifiers.Test(AnimModifier.Left));
         Assert.AreEqual(AnimAction.Containing, restored.ParallelAnimationConditions[1].Action);
         Assert.IsTrue(restored.ParallelAnimationConditions[1].Modifiers.Test(AnimModifier.Passenger));
         Assert.AreEqual(AnimAction.Idle, restored.AnimConditions.Action);
+        restored.AddParallelAnimationCondition(airborne);
+        Assert.HasCount(3, restored.ParallelAnimationConditions);
+        restored.RemoveParallelAnimationCondition(airborne);
+        Assert.HasCount(2, restored.ParallelAnimationConditions);
     }
 }

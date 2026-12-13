@@ -319,10 +319,15 @@ namespace UWGame.ClientSide.Renderables
 
         public IReadOnlyList<AnimConditions> ParallelAnimationConditions => (IReadOnlyList<AnimConditions>)parallelAnimationConditions ?? Array.Empty<AnimConditions>();
 
+        // BASE: parallel conditions behave like flags; adding an equal condition is a no-op.
         public void AddParallelAnimationCondition(AnimConditions condition)
         {
+            if (condition == null)
+                throw new ArgumentNullException(nameof(condition));
             if (parallelAnimationConditions == null)
                 parallelAnimationConditions = new List<AnimConditions>();
+            if (parallelAnimationConditions.Any(item => SameParallelAnimationCondition(item, condition)))
+                return;
             // Copy the request so later changes to the caller's mask do not alter the active state.
             parallelAnimationConditions.Add(new AnimConditions
             {
@@ -334,16 +339,21 @@ namespace UWGame.ClientSide.Renderables
 
         public void RemoveParallelAnimationCondition(AnimConditions condition)
         {
+            if (condition == null)
+                throw new ArgumentNullException(nameof(condition));
             if (parallelAnimationConditions == null)
                 return;
-            // Remove one occurrence only: another goal may have requested the same set.
-            int index = parallelAnimationConditions.FindIndex(item => item.Action == condition.Action &&
-                (item.Modifiers?.Bits ?? 0) == (condition.Modifiers?.Bits ?? 0));
+            int index = parallelAnimationConditions.FindIndex(item => SameParallelAnimationCondition(item, condition));
             if (index >= 0)
             {
                 parallelAnimationConditions.RemoveAt(index);
                 SetAnimFlagsDirty();
             }
+        }
+
+        private static bool SameParallelAnimationCondition(AnimConditions first, AnimConditions second)
+        {
+            return first.Action == second.Action && (first.Modifiers?.Bits ?? 0) == (second.Modifiers?.Bits ?? 0);
         }
 
         // BASE: keep model mesh visibility changes on the client-side renderable.
@@ -1856,6 +1866,8 @@ namespace UWGame.ClientSide.Renderables
                 || (this.StateSoundPlaying != null && this.StateSoundPlaying.Item2.State == SoundState.Playing)
                 // || (this.AmbientSoundPlaying != null && this.AmbientSoundPlaying.Item2.State == SoundState.Playing)
                 || (this.ActionSoundsPlaying != null && this.ActionSoundsPlaying.Count > 0 && this.ActionSoundsPlaying.Exists(s => s.Item2.State == SoundState.Playing))
+                // BASE: parallel sounds must fade with a renderable leaving visibility too.
+                || parallelAnimationSounds.Values.Any(s => s.Instance != null && s.Instance.State == SoundState.Playing)
                 || this.ParticleEmitters != null;
         }
 
@@ -2314,6 +2326,12 @@ namespace UWGame.ClientSide.Renderables
                 }
             }
 
+            // BASE: a removed renderable must not leave a looping animation sound behind.
+            foreach (var sound in parallelAnimationSounds.Values)
+            {
+                StopParallelAnimationSound(sound);
+            }
+            parallelAnimationSounds.Clear();
             RenderableFactory.Remove(this);
 
         }
@@ -2708,47 +2726,149 @@ namespace UWGame.ClientSide.Renderables
         /// </summary>
         public Tuple<SoundData, SoundEffectInstance> StateSoundPlaying; // List<SoundEffectInstance> ActionSounds;
 
-        // BASE: parallel animation sounds have an independent lifetime from the main animation state sound.
-        private readonly Dictionary<AnimConditionInfo, Tuple<SoundData, SoundEffectInstance>> parallelAnimationSounds = new Dictionary<AnimConditionInfo, Tuple<SoundData, SoundEffectInstance>>();
-
-        public void ApplyParallelAnimationSound(AnimConditionInfo animation, bool active)
+        // BASE: one instance per sound lets consecutive parallel animations share playback.
+        private sealed class ParallelAnimationSound
         {
-            if (animation == null)
+            public SoundData Data;
+            public SoundEffectInstance Instance;
+            public AnimConditionInfo Animation;
+            public float Volume;
+            public float Target;
+            public float Rate;
+            public float GraceRemaining;
+            public bool Looping;
+
+            public void SelectAnimation(AnimConditionInfo animation)
+            {
+                if (Animation == animation)
+                    return;
+                bool fadingIn = Target == 1f && Volume < 1f && Rate > 0f;
+                Animation = animation;
+                Target = animation.SoundFadeOutSeconds > 0f ? 0f : 1f;
+                float duration = Target == 0f ? animation.SoundFadeOutSeconds : animation.SoundFadeInSeconds;
+                if (duration > 0f)
+                    Rate = 1f / duration;
+                else if (!fadingIn || Target == 0f)
+                {
+                    Volume = Target;
+                    Rate = 0f;
+                }
+            }
+
+            public bool Advance(float elapsed)
+            {
+                if (Rate <= 0f || Volume == Target)
+                    return false;
+                Volume = Target > Volume
+                    ? Math.Min(Target, Volume + Rate * elapsed)
+                    : Math.Max(Target, Volume - Rate * elapsed);
+                if (Volume != Target)
+                    return false;
+                Rate = 0f;
+                return true;
+            }
+        }
+
+        private readonly Dictionary<SoundData, ParallelAnimationSound> parallelAnimationSounds = new Dictionary<SoundData, ParallelAnimationSound>();
+
+        public void UpdateParallelAnimationSounds(IEnumerable<AnimConditionInfo> animations)
+        {
+            var desired = new Dictionary<SoundData, AnimConditionInfo>();
+            // Fade-out wins when multiple requests for the same sound overlap.
+            foreach (AnimConditionInfo animation in animations.OrderByDescending(a => a.SoundFadeOutSeconds > 0f))
+            {
+                SoundData[] sounds = animation.SoundAndAnimationSet?.SoundData;
+                if (sounds == null || sounds.Length == 0)
+                    continue;
+                SoundData sound = sounds.FirstOrDefault(s => s != null && parallelAnimationSounds.ContainsKey(s))
+                    ?? sounds[The.Client.ClientRandomGenerator.Random.Next(sounds.Length)];
+                if (sound != null && !desired.ContainsKey(sound))
+                    desired.Add(sound, animation);
+            }
+            if (desired.Count == 0 && parallelAnimationSounds.Count == 0)
                 return;
 
-            if (!active)
+            foreach (var entry in parallelAnimationSounds.ToArray())
             {
-                if (parallelAnimationSounds.TryGetValue(animation, out Tuple<SoundData, SoundEffectInstance> playing))
+                if (!desired.ContainsKey(entry.Key) && entry.Value.GraceRemaining <= 0f)
                 {
-                    parallelAnimationSounds.Remove(animation);
-                    if (playing.Item2 != null && playing.Item2.State == SoundState.Playing)
+                    entry.Value.GraceRemaining = entry.Value.Animation.SoundTransitionGraceSeconds;
+                    if (entry.Value.GraceRemaining <= 0f)
                     {
-                        The.Client.AudioManager.StopSound(playing.Item1, playing.Item2);
+                        StopParallelAnimationSound(entry.Value);
+                        parallelAnimationSounds.Remove(entry.Key);
                     }
                 }
-                return;
             }
 
-            SoundData[] sounds = animation.SoundAndAnimationSet?.SoundData;
-            if (sounds == null || sounds.Length == 0)
-                return;
-
-            if (parallelAnimationSounds.TryGetValue(animation, out Tuple<SoundData, SoundEffectInstance> existing)
-                && existing.Item2?.State == SoundState.Playing)
+            foreach (var entry in desired)
             {
-                return;
+                AnimConditionInfo animation = entry.Value;
+                if (!parallelAnimationSounds.TryGetValue(entry.Key, out ParallelAnimationSound sound))
+                {
+                    sound = new ParallelAnimationSound { Data = entry.Key, Volume = animation.SoundFadeInSeconds > 0f ? 0f : 1f };
+                    parallelAnimationSounds.Add(entry.Key, sound);
+                }
+                sound.GraceRemaining = 0f;
+                bool looping = (animation.SoundLooping ?? animation.Looping) == Looping.Yes;
+                // BASE: a stopped instance or a different loop mode cannot be reused.
+                if (sound.Animation != animation && sound.Instance != null)
+                {
+                    if (sound.Instance.State == SoundState.Stopped)
+                        sound.Instance = null;
+                    else if (sound.Looping != looping)
+                        StopParallelAnimationSound(sound);
+                }
+                sound.SelectAnimation(animation);
+                if (sound.Instance == null && (sound.Target > 0f || sound.Volume > 0f))
+                {
+                    sound.Looping = looping;
+                    sound.Instance = The.Client.AudioManager.PlayWorldSound(sound.Data, new WorldLocation(Location.Value),
+                        fadeProgress * sound.Volume, looping);
+                }
             }
+            RecomputeUpdateInterval();
+        }
 
-            SoundData sound = sounds[The.Client.ClientRandomGenerator.Random.Next(sounds.Length)];
-            if (sound == null)
-                return;
+        private void StopParallelAnimationSound(ParallelAnimationSound sound)
+        {
+            if (sound.Instance != null && sound.Instance.State != SoundState.Stopped)
+                The.Client.AudioManager.StopSound(sound.Data, sound.Instance);
+            sound.Instance = null;
+        }
 
-            SoundEffectInstance instance = The.Client.AudioManager.PlayWorldSound(sound,
-                new WorldLocation(Location.Value), fadeProgress, animation.Looping == Looping.Yes);
-            if (instance != null)
+        private void UpdateParallelAnimationSoundFades(GameTime gameTime)
+        {
+            float elapsed = (float)gameTime.ElapsedGameTime.TotalSeconds;
+            bool finished = false;
+            foreach (var entry in parallelAnimationSounds.ToArray())
             {
-                parallelAnimationSounds[animation] = new Tuple<SoundData, SoundEffectInstance>(sound, instance);
+                ParallelAnimationSound sound = entry.Value;
+                if (sound.GraceRemaining > 0f)
+                {
+                    sound.GraceRemaining -= elapsed;
+                    if (sound.GraceRemaining <= 0f)
+                    {
+                        StopParallelAnimationSound(sound);
+                        parallelAnimationSounds.Remove(entry.Key);
+                        finished = true;
+                        continue;
+                    }
+                }
+                if (sound.Rate > 0f && sound.Volume != sound.Target)
+                {
+                    if (sound.Advance(elapsed))
+                    {
+                        finished = true;
+                        if (sound.Target == 0f)
+                            StopParallelAnimationSound(sound);
+                    }
+                    if (sound.Instance != null && sound.Instance.State == SoundState.Playing && Location.HasValue)
+                        The.Client.AudioManager.SetSoundLocation(sound.Instance, sound.Data, fadeProgress * sound.Volume, Location.Value);
+                }
             }
+            if (finished)
+                RecomputeUpdateInterval();
         }
 
         /// <summary>
@@ -3350,6 +3470,10 @@ namespace UWGame.ClientSide.Renderables
 
                 tempInterval = GetNextSoundInterval();
                 UpdateTimePoints.GetSoonestInterval(tempInterval, ref currentInterval);
+
+                // BASE: keep sound envelopes advancing even when no animation is visible.
+                if (parallelAnimationSounds.Values.Any(s => s.GraceRemaining > 0f || (s.Rate > 0f && s.Volume != s.Target)))
+                    UpdateTimePoints.GetSoonestInterval(0, ref currentInterval);
             }
 
             if (!Common.IsEqual(UpdateInterval, currentInterval))
@@ -3501,6 +3625,8 @@ namespace UWGame.ClientSide.Renderables
             UpdateAdditionalEffects(gameTime);
 
             UpdateSoundDelay();
+            // BASE: animation sound fades are client-time effects, independent of simulation progress.
+            UpdateParallelAnimationSoundFades(gameTime);
 
             UpdateExpiry(out wasDestroyed);
 
@@ -3878,9 +4004,11 @@ namespace UWGame.ClientSide.Renderables
                 }
             }
 
-            foreach (var item in parallelAnimationSounds.Values)
+            // BASE: combine the animation envelope with visibility and spatial attenuation.
+            foreach (var sound in parallelAnimationSounds.Values)
             {
-                UpdateSoundDirectionAndDistance(item);
+                if (sound.Instance != null && sound.Instance.State == SoundState.Playing)
+                    The.Client.AudioManager.SetSoundLocation(sound.Instance, sound.Data, fadeProgress * sound.Volume, Location.Value);
             }
         }
 
@@ -4373,7 +4501,9 @@ namespace UWGame.ClientSide.Renderables
             {
                 renderable.spriteConditions = spriteConditions;
                 renderable.AnimConditions = animConditions;
-                renderable.parallelAnimationConditions = parallelAnimationConditions ?? new List<AnimConditions>();
+                // BASE: older snapshots may contain repeated parallel conditions.
+                renderable.parallelAnimationConditions = parallelAnimationConditions?.DistinctBy(condition =>
+                    (condition.Action, condition.Modifiers?.Bits ?? 0)).ToList() ?? new List<AnimConditions>();
                 renderable.flipHorizontally = flipHorizontally;
                 renderable.renderEffect = renderEffect;
                 renderable.snapshotAttachables = attachables;

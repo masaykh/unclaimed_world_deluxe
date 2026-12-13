@@ -1004,13 +1004,15 @@ public class BaseDataLoader : DataLoader
 			{
 				AssetName = "skimmer",
 				ModelScale = 1.3f,
-				// BASE: show propellers during start and stop clips, hide them in flight, and bind the engine loop to flight state.
+				// BASE: show propellers during start and stop clips and carry the engine loop through flight.
 				ParallelAnimations = new AnimConditionInfo[]
 				{
 					new AnimConditionInfo
 					{
 						ConditionSet = new AnimConditions { Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Pre, (int)AnimModifier.Right, (int)AnimModifier.Slow) },
-						SoundAndAnimationSet = new RandomSoundAndAnimationSet { BaseAnimations = new[] { "propeller_right_start" } },
+						SoundAndAnimationSet = new RandomSoundAndAnimationSet { BaseAnimations = new[] { "propeller_right_start" }, Sounds = new[] { "skimmer" } },
+						// BASE: the engine loop outlives the one-shot propeller clip.
+						SoundLooping = Looping.Yes, SoundFadeInSeconds = 1.5f, SoundTransitionGraceSeconds = 0.25f,
 						MeshesToShow = new[] { "propeller_right" },
 						MeshesToHideOnExit = new[] { "propeller_right" },
 						BlendMode = BlendMode.Additive, Looping = Looping.No
@@ -1026,7 +1028,9 @@ public class BaseDataLoader : DataLoader
 					new AnimConditionInfo
 					{
 						ConditionSet = new AnimConditions { Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Post, (int)AnimModifier.Right, (int)AnimModifier.Slow) },
-						SoundAndAnimationSet = new RandomSoundAndAnimationSet { BaseAnimations = new[] { "propeller_right_stop" } },
+						SoundAndAnimationSet = new RandomSoundAndAnimationSet { BaseAnimations = new[] { "propeller_right_stop" }, Sounds = new[] { "skimmer" } },
+						// BASE: fade the same engine loop as the propeller stops.
+						SoundLooping = Looping.Yes, SoundFadeOutSeconds = 1.5f,
 						MeshesToShow = new[] { "propeller_right" },
 						BlendMode = BlendMode.Additive, Looping = Looping.No
 					},
@@ -1045,7 +1049,8 @@ public class BaseDataLoader : DataLoader
 							Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Airborne)
 						},
 						SoundAndAnimationSet = new RandomSoundAndAnimationSet { Sounds = new[] { "skimmer" } },
-						Looping = Looping.Yes
+						// BASE: retain the loop briefly across sequential flight-goal handoffs.
+						SoundTransitionGraceSeconds = 0.25f, Looping = Looping.Yes
 					},
 					// Close each door by reversing its entry clip from its current pose; preserve that pose if interrupted.
 					new AnimConditionInfo

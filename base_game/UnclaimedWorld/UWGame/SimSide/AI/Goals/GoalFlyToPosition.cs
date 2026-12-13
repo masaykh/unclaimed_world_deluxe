@@ -146,8 +146,8 @@ namespace UWGame.SimSide.AI.Goals
             // NEW: steering and movement belong to the VTOL locomotor.
             Aircraft.Locomotor.VTOLLocomotor.SelectSteeringType(destinationPoint);
             Status = Status.Active;
-            // BASE: publish flight state; Renderable starts its configured engine loop on the client.
-            Aircraft.Renderable.AddParallelAnimationCondition(FlightSoundCondition());
+            // BASE: publish flight state; Renderable handles its client-side effects.
+            Aircraft.Renderable.AddParallelAnimationCondition(AirborneAnimationCondition());
 
             Aircraft.Renderable.StartAdditionalAnimation("raiselandinggear", Playback.Forwards, StartingPoint.Current, BlendMode.Normal); //TODO DECOUPLE
 
@@ -215,14 +215,8 @@ namespace UWGame.SimSide.AI.Goals
              return Status;*/
         }
 
-        /// <summary>
-        /// NEW (issue #33): every StoppingSpot.RecheckInterval seconds of game time, whether the
-        /// spot is still fit to land on. False when the flight is given up: the spot went bad and
-        /// there is no other, so the goal fails and GoalThink chooses again - an airborne pilot with
-        /// nothing to do then flies home (GoalTakeFive.TryFlyHome).
-        /// OPEN (issue #33, question 3): fail, or hover and keep looking for a while.
-        /// </summary>
-        private static AnimConditions FlightSoundCondition()
+        // BASE: climb, flight and descent publish the same airborne animation intent.
+        public static AnimConditions AirborneAnimationCondition()
         {
             return new AnimConditions
             {
@@ -231,16 +225,21 @@ namespace UWGame.SimSide.AI.Goals
             };
         }
 
-        // BASE: removing the flight condition lets Renderable stop its configured engine loop.
+        // BASE: clear the airborne animation flag when flight ends.
         public override void Deactivate()
         {
-            if (Aircraft != null)
-            {
-                Aircraft.Renderable.RemoveParallelAnimationCondition(FlightSoundCondition());
-            }
+            if (Aircraft?.Renderable != null)
+                Aircraft.Renderable.RemoveParallelAnimationCondition(AirborneAnimationCondition());
             base.Deactivate();
         }
 
+        /// <summary>
+        /// NEW (issue #33): every StoppingSpot.RecheckInterval seconds of game time, whether the
+        /// spot is still fit to land on. False when the flight is given up: the spot went bad and
+        /// there is no other, so the goal fails and GoalThink chooses again - an airborne pilot with
+        /// nothing to do then flies home (GoalTakeFive.TryFlyHome).
+        /// OPEN (issue #33, question 3): fail, or hover and keep looking for a while.
+        /// </summary>
         private bool RecheckSpot(float elapsedTime, float distToTarget)
         {
             secondsToRecheck -= elapsedTime;

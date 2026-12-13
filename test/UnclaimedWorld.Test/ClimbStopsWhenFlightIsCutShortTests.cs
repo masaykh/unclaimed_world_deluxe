@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using Microsoft.Xna.Framework;
 using UWGame;
+using UWGame.ClientSide.Renderables;
 using UWGame.SimSide.AI.Goals;
 using UWGame.SimSide.Entities;
 using UWGame.SimSide.Entities.Containers.Components;
@@ -44,6 +45,7 @@ public sealed class ClimbStopsWhenFlightIsCutShortTests
     {
         Entity.CreateLookupCollection();
         skimmer = NewEntity(9401);
+        skimmer.Renderable = (Renderable)RuntimeHelpers.GetUninitializedObject(typeof(Renderable));
         typeof(Entity).GetProperty("EntityType")!.SetValue(skimmer,
             new EntityType("entity:skimmer")
             {
@@ -95,5 +97,27 @@ public sealed class ClimbStopsWhenFlightIsCutShortTests
         Start(new GoalTakeoff());
         Assert.AreEqual(0f, vtolLocomotor.VerticalSpeed, "not still descending at the speed the cancelled landing left");
         Assert.AreEqual(120f, skimmer.PlaySiteLocation.Z);
+    }
+
+    [TestMethod]
+    public void LandingSetsFlightConditionDuringDescentAndClearsItOnInterruption()
+    {
+        var goal = new GoalLand();
+        Start(goal);
+        Assert.HasCount(1, skimmer.Renderable.ParallelAnimationConditions);
+        var condition = skimmer.Renderable.ParallelAnimationConditions[0];
+        Assert.AreEqual(AnimAction.Moving, condition.Action);
+        Assert.IsTrue(condition.Modifiers.Test(AnimModifier.Airborne));
+        goal.Deactivate();
+        goal.Deactivate();
+        Assert.IsEmpty(skimmer.Renderable.ParallelAnimationConditions);
+    }
+
+    [TestMethod]
+    public void ClearingAnUnpublishedTakeoffIsHarmless()
+    {
+        var goal = new GoalTakeoff { Aircraft = skimmer };
+        goal.Deactivate();
+        Assert.IsEmpty(skimmer.Renderable.ParallelAnimationConditions);
     }
 }

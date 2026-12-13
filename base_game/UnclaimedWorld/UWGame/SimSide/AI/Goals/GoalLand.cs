@@ -114,6 +114,8 @@ namespace UWGame.SimSide.AI.Goals
             // standstill instead. A speed, not a position: the skimmer stops climbing, it does not jump.
             Aircraft.Locomotor.VTOLLocomotor.VerticalSpeed = 0f;
 
+            // BASE: publish airborne intent until the propeller-stop animation begins.
+            Aircraft.Renderable.AddParallelAnimationCondition(GoalFlyToPosition.AirborneAnimationCondition());
             Status = Status.Active;
             destinationPoint = new Vector3(MapManager.tileSize * (0.5f + entity.MapPosition.Value.X),
                    MapManager.tileSize * (0.5f + entity.MapPosition.Value.Y), 0f);
@@ -134,6 +136,14 @@ namespace UWGame.SimSide.AI.Goals
         public override bool IsSame(Job job)
         {
             return false;
+        }
+
+        // BASE: the stop animation takes over at touchdown; interruption clears this intent too.
+        public override void Deactivate()
+        {
+            if (Aircraft?.Renderable != null)
+                Aircraft.Renderable.RemoveParallelAnimationCondition(GoalFlyToPosition.AirborneAnimationCondition());
+            base.Deactivate();
         }
 
         /// <summary>

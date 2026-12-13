@@ -166,7 +166,7 @@ public sealed class VehicleAnimationRequestTests
     [TestMethod]
     public void FailedWaitClearsOnlyTakeoffsRequests()
     {
-        var existing = new AnimConditions { Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Pre, (int)AnimModifier.Right, (int)AnimModifier.Slow) };
+        var existing = new AnimConditions { Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Open) };
         skimmer.Renderable.AddParallelAnimationCondition(existing);
         var goal = StartTakeoff();
         Assert.AreEqual(5, skimmer.Renderable.ParallelAnimationConditions.Count);
@@ -199,6 +199,47 @@ public sealed class VehicleAnimationRequestTests
         Assert.AreEqual(2d, ((GoalWait)loaded.Subgoals.Peek()).TimeLeftInSeconds);
         loaded.Terminate();
         Assert.AreEqual(0, skimmer.Renderable.ParallelAnimationConditions.Count);
+    }
+
+    [TestMethod]
+    public void TakeoffAfterSnapshotClearsAirborneCondition()
+    {
+        var goal = StartTakeoff();
+        var condition = GoalFlyToPosition.AirborneAnimationCondition();
+        skimmer.Renderable.AddParallelAnimationCondition(condition);
+        skimmer.Renderable.AddParallelAnimationCondition(condition);
+        using var stream = new MemoryStream();
+        var writer = new Snapshotter { mode = Snapshotter.Mode.Save };
+        typeof(Snapshotter).GetField("m_writer", AnyInstance)!.SetValue(writer, new BinaryWriter(stream));
+        goal.DoVersion(writer);
+        goal.DoSnapshot(writer);
+        writer.DoISnapshot(new Renderable.SnapshotRenderable(skimmer.Renderable), verifyField: false);
+        stream.Position = 0;
+        var reader = new Snapshotter { mode = Snapshotter.Mode.Load };
+        typeof(Snapshotter).GetField("m_reader", AnyInstance)!.SetValue(reader, new BinaryReader(stream));
+        var loaded = new GoalTakeoff();
+        var wasSnapshotting = Snapshotter.IsSnapshotting;
+        try
+        {
+            Snapshotter.IsSnapshotting = true;
+            loaded.DoVersion(reader);
+            loaded.DoSnapshot(reader);
+            var snapshot = (Renderable.SnapshotRenderable)reader.DoISnapshot<Renderable.SnapshotRenderable>(null!, verifyField: false);
+            var restored = (Renderable)RuntimeHelpers.GetUninitializedObject(typeof(Renderable));
+            snapshot.LoadRenderableWithSnapshotData(restored);
+            skimmer.Renderable = restored;
+        }
+        finally
+        {
+            Snapshotter.IsSnapshotting = wasSnapshotting;
+        }
+        loaded.LoadPostProcess(reader);
+        Assert.AreEqual(stream.Length, stream.Position);
+        Assert.HasCount(5, skimmer.Renderable.ParallelAnimationConditions);
+        skimmer.Renderable.AddParallelAnimationCondition(condition);
+        Assert.HasCount(5, skimmer.Renderable.ParallelAnimationConditions);
+        loaded.Terminate();
+        Assert.IsEmpty(skimmer.Renderable.ParallelAnimationConditions);
     }
 
     [TestMethod]

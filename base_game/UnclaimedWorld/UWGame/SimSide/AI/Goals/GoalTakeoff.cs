@@ -390,7 +390,8 @@ namespace UWGame.SimSide.AI.Goals
 
             if (Status == Status.Completed)
             {
-                // BASE: GoalFlyToPosition owns the airborne animation condition that starts the engine loop.
+                // BASE: publish airborne intent while climbing; repeated sets are harmless.
+                Aircraft.Renderable.AddParallelAnimationCondition(GoalFlyToPosition.AirborneAnimationCondition());
                 float desiredMoveSpeed = Aircraft.EntityType.LocomotorType.VTOLLocomotorType.MaxVerticalMoveSpeed;
 
 
@@ -412,6 +413,14 @@ namespace UWGame.SimSide.AI.Goals
              ExitIfFailedOrCompleted();
 
              return Status;*/
+        }
+
+        // BASE: clear airborne intent, including on interruption.
+        public override void Deactivate()
+        {
+            if (Aircraft?.Renderable != null)
+                Aircraft.Renderable.RemoveParallelAnimationCondition(GoalFlyToPosition.AirborneAnimationCondition());
+            base.Deactivate();
         }
 
         public static void AddSkimmerDust(Entity aircraft)

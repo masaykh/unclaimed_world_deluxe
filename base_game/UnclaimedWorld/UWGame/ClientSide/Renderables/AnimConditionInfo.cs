@@ -50,6 +50,15 @@ public class AnimConditionInfo
 
 	public RandomSoundAndAnimationSet SoundAndAnimationSet;
 
+	// BASE: parallel animation sounds can loop independently of their clip and fade on entry.
+	public Looping? SoundLooping;
+
+	public float SoundFadeInSeconds;
+
+	public float SoundFadeOutSeconds;
+
+	public float SoundTransitionGraceSeconds;
+
 	public Playback Playback;
 
 	public StartingPoint StartingPoint;
@@ -68,6 +77,7 @@ public class AnimConditionInfo
 
 	public string[] MeshesToHideOnExit;
 
+	// Controls looping of both sounds and animations by default; the default is Yes.
 	public Looping Looping;
 
 	public float SpeedFactor;

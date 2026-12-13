@@ -99,8 +99,7 @@ public sealed class AircraftSlidingTests
             ContainerType = new VehicleContainerType { Aircraft = new AircraftType() },
             LocomotorType = new LocomotorType { SlidingLocomotorType = new SlidingLocomotorType { Friction = 0.5f, YawSpeed = 1f } }
         });
-        aircraft.Renderable = (Renderable)RuntimeHelpers.GetUninitializedObject(typeof(Renderable));
-        aircraft.Renderable.Entity = aircraft;
+        aircraft.Renderable = new Renderable(aircraft, new RenderableType());
         typeof(GameObject).GetField("location", AnyInstance)!.SetValue(aircraft, (Vector3?)new Vector3(100f, 100f, 0f));
         typeof(Entity).GetField("mapPosition", AnyInstance)!.SetValue(aircraft, (Point?)new Point(2, 2));
         LookUp<Entity, EntityID>.Add(aircraft.EntityID, aircraft);

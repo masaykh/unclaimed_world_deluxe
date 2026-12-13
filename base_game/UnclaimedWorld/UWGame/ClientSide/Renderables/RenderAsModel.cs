@@ -2673,8 +2673,8 @@ namespace UWGame.ClientSide.Renderables
         private int noOfFramesWeHaveBeenDirty = 0;
         private void UpdateParallelAnimations()
         {
-            // Multiple identical requests share one definition and one playback; it stays active
-            // until no condition set selects it. The main animation state is matched separately.
+            // BASE: different condition sets may select the same definition and share playback.
+            // The main animation state is matched separately.
             var desired = new HashSet<AnimConditionInfo>();
             // BASE: a parallel condition can request client-side sound without selecting an animation clip.
             foreach (AnimConditions condition in Renderable.ParallelAnimationConditions)
@@ -2694,7 +2694,6 @@ namespace UWGame.ClientSide.Renderables
                     string key = activeParallelAnimations[animation];
                     activeParallelAnimations.Remove(animation);
                     Renderable.ApplyAnimationMeshVisibilityOnExit(animation);
-                    Renderable.ApplyParallelAnimationSound(animation, active: false);
                     // A different active definition may still be using the same controller.
                     if (key == null || activeParallelAnimations.Values.Contains(key))
                         continue;
@@ -2729,9 +2728,10 @@ namespace UWGame.ClientSide.Renderables
                         animation.SpeedFactor, animation.Looping, animation.StartingPointInSeconds);
                 }
                 Renderable.ApplyAnimationMeshVisibility(animation);
-                Renderable.ApplyParallelAnimationSound(animation, active: true);
                 activeParallelAnimations.Add(animation, key);
             }
+            // BASE: reconcile as a batch so adjacent animations can share a sound instance.
+            Renderable.UpdateParallelAnimationSounds(desired);
         }
 
         public void UpdateAnimationConditionState()
