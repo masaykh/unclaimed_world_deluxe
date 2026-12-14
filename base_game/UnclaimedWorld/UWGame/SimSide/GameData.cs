@@ -558,6 +558,34 @@ public class GameData
 					}
 				}*/
 			});
+			// NEW: register the separately built skimmer model for side-by-side testing.
+			Instance.AllModels.Add("skimmerNew", new ModelData
+			{
+				Model = content.Load<Model>("Models\\skimmerNew"),
+				ModelType = ModelType.Stiff,
+				CRTDisplayScale = 0.8f,
+				ModelOffset = new Vector3(0f, 0f, 0f)
+			});
+			// NEW: test the rebuilt skimmer with the studio's propeller clips, which the FBX round trip lost.
+			Model originalSkimmer = Instance.AllModels["skimmer"].Model;
+			Model newSkimmer = Instance.AllModels["skimmerNew"].Model;
+			AnimationInfoCollection originalClips = AnimationInfoCollection.FromModel(originalSkimmer);
+			AnimationInfoCollection newClips = AnimationInfoCollection.FromModel(newSkimmer);
+			foreach (string clipName in new[] { "propeller_right_start", "propeller_right_stop", "propeller_left_start", "propeller_left_stop" })
+			{
+				if (!originalClips.TryGetValue(clipName, out AnimationInfo clip) || !newClips.ContainsKey(clipName))
+				{
+					throw new InvalidOperationException($"Cannot replace skimmer animation '{clipName}': the original or rebuilt clip is missing.");
+				}
+				foreach (string bone in clip.AffectedBones)
+				{
+					if (!newSkimmer.Bones.Any(modelBone => modelBone.Name == bone))
+					{
+						throw new InvalidOperationException($"Cannot replace skimmer animation '{clipName}': bone '{bone}' is missing from skimmerNew.");
+					}
+				}
+				newClips[clipName] = clip;
+			}
 			return Advance();
 		case 9:
 			Instance.AllModels.Add("utilityvehicle", new ModelData

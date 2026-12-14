@@ -117,6 +117,12 @@ public sealed class SkimmerSoundTests
             Assert.AreEqual(1.5f, stop.SoundFadeOutSeconds);
             Assert.AreEqual(Looping.No, start.Looping);
             Assert.AreEqual(Looping.No, stop.Looping);
+
+            var leftRequest = new AnimConditions { Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Pre, (int)AnimModifier.Left, (int)AnimModifier.Slow) };
+            AnimConditionInfo leftStart = model.FindBestParallelAnimInfo(leftRequest);
+            Assert.AreEqual(3f, (2.6766666f - 0.0374995f) / start.SpeedFactor, 0.0001f);
+            Assert.AreEqual(3f, (2.68f - 0.075f) / leftStart.SpeedFactor, 0.0001f);
+            Assert.AreEqual(1f, stop.SpeedFactor);
         }
         finally
         {

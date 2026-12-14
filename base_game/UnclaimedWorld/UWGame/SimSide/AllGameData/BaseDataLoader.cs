@@ -1002,7 +1002,7 @@ public class BaseDataLoader : DataLoader
 		{
 			RenderAsModelType = new RenderAsModelType
 			{
-				AssetName = "skimmer",
+				AssetName = "skimmerNew", ////"skimmer",
 				ModelScale = 1.3f,
 				// BASE: show propellers during start and stop clips and carry the engine loop through flight.
 				ParallelAnimations = new AnimConditionInfo[]
@@ -1015,6 +1015,8 @@ public class BaseDataLoader : DataLoader
 						SoundLooping = Looping.Yes, SoundFadeInSeconds = 1.5f, SoundTransitionGraceSeconds = 0.25f,
 						MeshesToShow = new[] { "propeller_right" },
 						MeshesToHideOnExit = new[] { "propeller_right" },
+						// BASE: stretch the original clip after its start offset across the three-second takeoff wait.
+						SpeedFactor = (2.6766666f - 0.0374995f) / 3f,
 						BlendMode = BlendMode.Additive, Looping = Looping.No
 					},
 					new AnimConditionInfo
@@ -1023,6 +1025,8 @@ public class BaseDataLoader : DataLoader
 						SoundAndAnimationSet = new RandomSoundAndAnimationSet { BaseAnimations = new[] { "propeller_left_start" } },
 						MeshesToShow = new[] { "propeller_left" },
 						MeshesToHideOnExit = new[] { "propeller_left" },
+						// BASE: the left clip has a different start offset from the right one.
+						SpeedFactor = (2.68f - 0.075f) / 3f,
 						BlendMode = BlendMode.Additive, Looping = Looping.No
 					},
 					new AnimConditionInfo
