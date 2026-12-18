@@ -52,3 +52,4 @@ Thumbs.db
 test_build/
 /.github/copilot-instructions.md
 /session-state/files
+/.mgstats
