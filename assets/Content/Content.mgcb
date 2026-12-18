@@ -12,6 +12,7 @@
 
 /reference:..\..\SpriteSheetPipeline\bin\Debug\SpriteSheetPipeline.dll
 /reference:..\..\SpriteEffectsPipeline\bin\Debug\SpriteEffectsPipeline.dll
+/reference:..\..\artifacts\bin\ModelPipeline\release\UwModelPipeline.dll
 
 #---------------------------------- Content ---------------------------------#
 
@@ -26,6 +27,13 @@
 /processor:SoundEffectProcessor
 /processorParam:Quality=Best
 /build:Sounds/vehicles/skimmer.wav
+
+#begin Models/skimmerNew.fbx
+/importer:FbxImporter
+/processor:AnimatedVehicleProcessor
+/processorParam:Scale=1.05
+/processorParam:SpecularColorScale=0.5
+/build:Models/skimmerNew.fbx
 
 #begin TimeOfDayAndLightsources.fx
 /importer:EffectImporter

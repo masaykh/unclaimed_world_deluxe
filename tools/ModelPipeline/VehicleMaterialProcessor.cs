@@ -44,6 +44,15 @@ namespace VehiclePipeline
         }
 
 
+        private float specularColorScale = 1f;
+        [DefaultValue(1f)]
+        public float SpecularColorScale
+        {
+            get { return specularColorScale; }
+            set { specularColorScale = value; }
+        }
+
+
         /// <summary>
         /// Converts a material.
         /// </summary>
@@ -103,7 +112,10 @@ namespace VehiclePipeline
             if (basicMaterial.SpecularColor.HasValue)
             {
                 context.Logger.LogImportantMessage("Unskinned material specular color: {0}", basicMaterial.SpecularColor.Value.ToString());
-                customMaterial.OpaqueData.Add("SpecularColor", basicMaterial.SpecularColor);
+                // NEW: SpecularColorScale; 1 keeps the imported color.
+                var specularColor = basicMaterial.SpecularColor.Value * SpecularColorScale;
+                context.Logger.LogImportantMessage("Unskinned material specular color after scale {0}: {1}", SpecularColorScale, specularColor.ToString());
+                customMaterial.OpaqueData.Add("SpecularColor", specularColor);
             }
 
             if (basicMaterial.EmissiveColor.HasValue)

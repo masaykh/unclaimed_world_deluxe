@@ -51,6 +51,18 @@ namespace VehiclePipeline
             set { detailsMap = value; }
         }
 
+        // NEW: scales the specular color the importer reads, for models whose exporter writes a
+        // brighter one than the studio's (Blender writes the base color, so 1,1,1 is common).
+        private float specularColorScale = 1f;
+        [DisplayName("Specular color scale")]
+        [DefaultValue(1f)]
+        [Description("Multiplies the imported specular color of every material. 1 leaves it unchanged.")]
+        public float SpecularColorScale
+        {
+            get { return specularColorScale; }
+            set { specularColorScale = value; }
+        }
+
     /*    public override ModelContent Process(NodeContent input, ContentProcessorContext context)
         {
             // Look up the input vertex positions.
@@ -94,6 +106,7 @@ namespace VehiclePipeline
 
             processorParameters.Add("DirtMap", DirtMap);
             processorParameters.Add("DetailsMap", DetailsMap);
+            processorParameters.Add("SpecularColorScale", SpecularColorScale);
 
             //NEW:
             processorParameters.Add("GenerateMipmaps", GenerateMipmaps);
