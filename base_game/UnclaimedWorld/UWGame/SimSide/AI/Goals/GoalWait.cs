@@ -25,6 +25,9 @@ public class GoalWait : Goal
 	// Independent client animation requests; they do not replace the ordinary action and modifiers.
 	public List<AnimConditions> ParallelConditionsToSet;
 
+	// NEW: may be needed when opposing requests, such as cargo-door open and close, overlap.
+	// public List<AnimConditions> ParallelConditionsToClearOnEnter;
+
 	private OnExitFlagAction onExitFlagActionValue = OnExitFlagAction.Clear;
 
 	private bool scaleAnimationToFillWaitPeriod;
@@ -137,12 +140,21 @@ public class GoalWait : Goal
 	{
 		base.OnEnter();
 		Entity animationTarget = GetAnimationTarget();
-		if (animationTarget == null || animationTarget.Renderable == null)
+		if (animationTarget == null)
 		{
 			base.Status = Status.Failed;
 			return;
 		}
 		animationConditionsPublished = true;
+		/* NEW: replace an opposing request when this wait begins, if needed.
+		if (ParallelConditionsToClearOnEnter != null)
+		{
+			foreach (AnimConditions condition in ParallelConditionsToClearOnEnter)
+			{
+				animationTarget.Renderable.RemoveParallelAnimationCondition(condition);
+			}
+		}
+		*/
 		// Publish each set separately so the client can select multiple animations at once.
 		if (ParallelConditionsToSet != null)
 		{
@@ -182,7 +194,7 @@ public class GoalWait : Goal
 		}
 		base.OnExit();
 		Entity animationTarget = GetAnimationTarget();
-		if (!animationConditionsPublished || animationTarget?.Renderable == null)
+		if (!animationConditionsPublished || animationTarget == null)
 		{
 			return;
 		}
@@ -215,7 +227,7 @@ public class GoalWait : Goal
 	protected override void ProcessWhileActive(GameTime elapsed)
 	{
 		Entity animationTarget = GetAnimationTarget();
-		if (animationTarget?.Renderable == null)
+		if (animationTarget == null)
 		{
 			base.Status = Status.Failed;
 			return;
@@ -237,7 +249,7 @@ public class GoalWait : Goal
 
 	public override bool HandleMessage(Message message)
 	{
-		if (GetAnimationTarget()?.Renderable == null)
+		if (GetAnimationTarget() == null)
 		{
 			base.Status = Status.Failed;
 			return false;
@@ -295,6 +307,12 @@ public class GoalWait : Goal
 			animationTargetEntityID = null;
 			animationConditionsPublished = hasEntered && !hasTerminated;
 		}
+		/* NEW: queued waits would need to retain the opposing request across a save.
+		if (version >= Snapshotter.Version.GoalWaitOpposingConditions)
+			ParallelConditionsToClearOnEnter = sn.DoList(ParallelConditionsToClearOnEnter);
+		else
+			sn.Ignore(ParallelConditionsToClearOnEnter);
+		*/
 		return this;
 	}
 
@@ -312,5 +330,12 @@ public class GoalWait : Goal
 			foreach (AnimConditions condition in ParallelConditionsToSet)
 				condition.LoadPostProcess(sn);
 		}
+		/*
+		if (ParallelConditionsToClearOnEnter != null)
+		{
+			foreach (AnimConditions condition in ParallelConditionsToClearOnEnter)
+				condition.LoadPostProcess(sn);
+		}
+		*/
 	}
 }

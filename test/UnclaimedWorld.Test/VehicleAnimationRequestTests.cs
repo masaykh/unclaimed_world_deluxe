@@ -151,16 +151,45 @@ public sealed class VehicleAnimationRequestTests
         var updater = LookUpSleepyUpdater<Trigger>.FindByID(triggers[0].SleepyUpdater);
         Assert.IsNotNull(updater);
         Assert.AreSame(triggers[0], updater.GetItem(trigger => trigger == triggers[0]));
-        Assert.AreEqual(4, skimmer.Renderable.ParallelAnimationConditions.Count);
+        Assert.AreEqual(5, skimmer.Renderable.ParallelAnimationConditions.Count);
         Assert.AreEqual(0, pilot.Renderable.ParallelAnimationConditions.Count);
         var wait = (GoalWait)goal.Subgoals.Peek();
         Assert.AreSame(pilot, wait.entity);
         Assert.AreEqual(3d, wait.MaxTimeToWait);
         goal.Process(Seconds(2));
-        Assert.AreEqual(4, skimmer.Renderable.ParallelAnimationConditions.Count);
+        Assert.AreEqual(5, skimmer.Renderable.ParallelAnimationConditions.Count);
         Assert.AreEqual(1d, wait.TimeLeftInSeconds);
         goal.Terminate();
-        Assert.AreEqual(0, skimmer.Renderable.ParallelAnimationConditions.Count);
+        Assert.HasCount(0, skimmer.Renderable.ParallelAnimationConditions);
+    }
+
+    [TestMethod]
+    public void CargoOpeningRequestClearsOnCompletionOrInterruption()
+    {
+        var wait = GoalTakeoff.CreateCargoDoorOpenWait(pilot, skimmer.EntityID);
+        wait.EnterIfNew();
+        Assert.AreEqual(GoalTakeoff.CargoDoorCondition(false).Modifiers.Bits, skimmer.Renderable.ParallelAnimationConditions.Single().Modifiers.Bits);
+        wait.Process(Seconds(3));
+        Assert.AreEqual(Status.Completed, wait.Status);
+        Assert.HasCount(0, skimmer.Renderable.ParallelAnimationConditions);
+
+        var interrupted = GoalTakeoff.CreateCargoDoorOpenWait(pilot, skimmer.EntityID);
+        interrupted.EnterIfNew();
+        interrupted.Process(Seconds(1));
+        interrupted.Terminate();
+        Assert.HasCount(0, skimmer.Renderable.ParallelAnimationConditions);
+    }
+
+    [TestMethod]
+    public void CargoClosingRequestClearsWhenTakeoffWaitCompletes()
+    {
+        var goal = StartTakeoff();
+        var wait = (GoalWait)goal.Subgoals.Peek();
+        Assert.IsTrue(skimmer.Renderable.ParallelAnimationConditions.Any(c => c.Action == AnimAction.Containing && c.Modifiers.Bits == GoalTakeoff.CargoDoorCondition(true).Modifiers.Bits));
+        wait.Process(Seconds(3));
+        Assert.AreEqual(Status.Completed, wait.Status);
+        Assert.HasCount(0, skimmer.Renderable.ParallelAnimationConditions);
+        goal.Terminate();
     }
 
     [TestMethod]
@@ -169,12 +198,12 @@ public sealed class VehicleAnimationRequestTests
         var existing = new AnimConditions { Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Open) };
         skimmer.Renderable.AddParallelAnimationCondition(existing);
         var goal = StartTakeoff();
-        Assert.AreEqual(5, skimmer.Renderable.ParallelAnimationConditions.Count);
+        Assert.AreEqual(6, skimmer.Renderable.ParallelAnimationConditions.Count);
         goal.Subgoals.Peek().Status = Status.Failed;
         goal.Process(Seconds(0));
         Assert.AreEqual(Status.Failed, goal.Status);
-        Assert.AreEqual(1, skimmer.Renderable.ParallelAnimationConditions.Count);
-        Assert.AreEqual(existing.Modifiers.Bits, skimmer.Renderable.ParallelAnimationConditions[0].Modifiers.Bits);
+        Assert.HasCount(1, skimmer.Renderable.ParallelAnimationConditions);
+        Assert.IsTrue(skimmer.Renderable.ParallelAnimationConditions.Any(c => c.Modifiers.Bits == existing.Modifiers.Bits));
     }
 
     [TestMethod]
@@ -195,10 +224,10 @@ public sealed class VehicleAnimationRequestTests
         loaded.DoSnapshot(reader);
         loaded.LoadPostProcess(reader);
         Assert.AreEqual(stream.Length, stream.Position);
-        Assert.AreEqual(4, skimmer.Renderable.ParallelAnimationConditions.Count);
+        Assert.AreEqual(5, skimmer.Renderable.ParallelAnimationConditions.Count);
         Assert.AreEqual(2d, ((GoalWait)loaded.Subgoals.Peek()).TimeLeftInSeconds);
         loaded.Terminate();
-        Assert.AreEqual(0, skimmer.Renderable.ParallelAnimationConditions.Count);
+        Assert.HasCount(0, skimmer.Renderable.ParallelAnimationConditions);
     }
 
     [TestMethod]
@@ -235,11 +264,77 @@ public sealed class VehicleAnimationRequestTests
         }
         loaded.LoadPostProcess(reader);
         Assert.AreEqual(stream.Length, stream.Position);
-        Assert.HasCount(5, skimmer.Renderable.ParallelAnimationConditions);
+        Assert.HasCount(6, skimmer.Renderable.ParallelAnimationConditions);
         skimmer.Renderable.AddParallelAnimationCondition(condition);
-        Assert.HasCount(5, skimmer.Renderable.ParallelAnimationConditions);
+        Assert.HasCount(6, skimmer.Renderable.ParallelAnimationConditions);
         loaded.Terminate();
-        Assert.IsEmpty(skimmer.Renderable.ParallelAnimationConditions);
+        Assert.HasCount(0, skimmer.Renderable.ParallelAnimationConditions);
+    }
+
+    [TestMethod]
+    public void CargoDoorWaitStartsAfterArrivalAndClearsItsRequest()
+    {
+        var close = GoalTakeoff.CargoDoorCondition(true);
+        skimmer.Renderable.AddParallelAnimationCondition(close);
+        var parent = new GoalTakeoff(pilot);
+        var approach = new GoalWait(pilot, 1d);
+        var turn = new GoalWait(pilot, 1d);
+        var wait = GoalTakeoff.CreateCargoDoorOpenWait(pilot, skimmer.EntityID);
+        parent.AddSubgoal(approach);
+        parent.AddSubgoal(turn);
+        parent.AddSubgoal(wait);
+        Assert.AreEqual(close.Modifiers.Bits, skimmer.Renderable.ParallelAnimationConditions.Single().Modifiers.Bits);
+        approach.Status = Status.Completed;
+        parent.ProcessSubgoals(Seconds(0));
+        Assert.AreEqual(close.Modifiers.Bits, skimmer.Renderable.ParallelAnimationConditions.Single().Modifiers.Bits);
+        turn.Status = Status.Completed;
+        parent.ProcessSubgoals(Seconds(0));
+        Assert.HasCount(2, skimmer.Renderable.ParallelAnimationConditions);
+        Assert.IsTrue(skimmer.Renderable.ParallelAnimationConditions.Any(c => c.Modifiers.Bits == GoalTakeoff.CargoDoorCondition(false).Modifiers.Bits));
+        Assert.IsTrue(skimmer.Renderable.ParallelAnimationConditions.Any(c => c.Modifiers.Bits == close.Modifiers.Bits));
+        Assert.AreEqual(3d, wait.MaxTimeToWait);
+        wait.Process(Seconds(2));
+        Assert.AreEqual(Status.Active, wait.Status);
+        wait.Process(Seconds(1));
+        Assert.AreEqual(Status.Completed, wait.Status);
+        Assert.AreEqual(close.Modifiers.Bits, skimmer.Renderable.ParallelAnimationConditions.Single().Modifiers.Bits);
+        parent.Terminate();
+    }
+
+    [TestMethod]
+    public void CancelBeforeArrivalDoesNotOpenCargoDoor()
+    {
+        var close = GoalTakeoff.CargoDoorCondition(true);
+        skimmer.Renderable.AddParallelAnimationCondition(close);
+        var parent = new GoalTakeoff(pilot);
+        parent.AddSubgoal(new GoalWait(pilot, 1d));
+        parent.AddSubgoal(GoalTakeoff.CreateCargoDoorOpenWait(pilot, skimmer.EntityID));
+        parent.Terminate();
+        Assert.AreEqual(close.Modifiers.Bits, skimmer.Renderable.ParallelAnimationConditions.Single().Modifiers.Bits);
+    }
+
+    [TestMethod]
+    public void QueuedCargoDoorWaitRestoresOpenConditionFromSnapshot()
+    {
+        var wait = GoalTakeoff.CreateCargoDoorOpenWait(pilot, skimmer.EntityID);
+        using var stream = new MemoryStream();
+        var writer = new Snapshotter { mode = Snapshotter.Mode.Save };
+        typeof(Snapshotter).GetField("m_writer", AnyInstance)!.SetValue(writer, new BinaryWriter(stream));
+        wait.DoVersion(writer);
+        wait.DoSnapshot(writer);
+        stream.Position = 0;
+        var reader = new Snapshotter { mode = Snapshotter.Mode.Load };
+        typeof(Snapshotter).GetField("m_reader", AnyInstance)!.SetValue(reader, new BinaryReader(stream));
+        var loaded = new GoalWait();
+        loaded.DoVersion(reader);
+        loaded.DoSnapshot(reader);
+        loaded.LoadPostProcess(reader);
+        Assert.AreEqual(stream.Length, stream.Position);
+        Assert.AreEqual(GoalTakeoff.CargoDoorCondition(false).Modifiers.Bits, loaded.ParallelConditionsToSet.Single().Modifiers.Bits);
+        loaded.EnterIfNew();
+        Assert.AreEqual(GoalTakeoff.CargoDoorCondition(false).Modifiers.Bits, skimmer.Renderable.ParallelAnimationConditions.Single().Modifiers.Bits);
+        loaded.Terminate();
+        wait.Terminate();
     }
 
     [TestMethod]

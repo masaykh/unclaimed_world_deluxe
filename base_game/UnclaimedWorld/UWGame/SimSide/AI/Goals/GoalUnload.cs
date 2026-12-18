@@ -94,6 +94,11 @@ internal class GoalUnload : CompositeGoal
 			{
 				AddSubgoal(new GoalTurnToFace(entity, transformedPointToFace.ToVector2()));
 			}
+			// NEW: ordinary containers have no cargo door; vehicles open it on arrival.
+			if (slots != null)
+			{
+				AddSubgoal(GoalTakeoff.CreateCargoDoorOpenWait(entity, containerToUnload));
+			}
 		}
 		else
 		{

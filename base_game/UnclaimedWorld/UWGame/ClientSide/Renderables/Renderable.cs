@@ -140,6 +140,7 @@ namespace UWGame.ClientSide.Renderables
 
         Inactive,       // inactive robots mostly
         Airborne,       // BASE: identifies flight for client-side vehicle animation and sound conditions
+        Cargo,          // NEW: in the cargo hold of a vehicle; appended to preserve existing modifier values
         //        Prone,        Low  
         //        Strafing,     Moving | slow | left, ! turning
         //        Ruined,       Damaged | Extreme

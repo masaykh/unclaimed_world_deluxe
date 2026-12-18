@@ -130,7 +130,9 @@ public class PlaceGameEntities
 		MultipleVehicleTest,
 		AircraftCrashTest,
 		// NEW: exercise aircraft passenger pickup during a shared trip.
-		AircraftPassengerTest
+		AircraftPassengerTest,
+		// NEW: exercise aircraft cargo hauling to a distant stockpile.
+		AircraftHaulingTest
 	}
 
 	private static Dictionary<DebugScenarios, Tuple<StartDebugScenarioParams, LoadDebugScenario>> loadScenarioFunctions;
@@ -164,6 +166,7 @@ public class PlaceGameEntities
 		AddScenario(DebugScenarios.LightingTest, "d Mezzomap MLo", LightingTest);
 		AddScenario(DebugScenarios.AircraftCrashTest, "9 Milestone Build" /*"d Mezzomap MLo"*/, AircraftCrashTest);
 		AddScenario(DebugScenarios.AircraftPassengerTest, "9 Milestone Build", AircraftPassengerTest);
+		AddScenario(DebugScenarios.AircraftHaulingTest, "9 Milestone Build", AircraftHaulingTest);
 		AddScenario(DebugScenarios.VehicleTest, "9 Milestone Build" /*"d Mezzomap MLo"*/, AircraftTest);
 		AddScenario(DebugScenarios.MultipleVehicleTest, "9 Milestone Build", MultipleVehicleTest);
 		AddScenario(DebugScenarios.EmptyMap, "d Mezzomap MLo", EmptyMap);
@@ -3747,6 +3750,25 @@ public class PlaceGameEntities
 
         // why does it have Intelligence, and allegiance..?
         AddColonyVehicle(new Entity(GameData.Instance.AllEntityTypes["entity:skimmer"]), new Point(5, 6));
+    }
+
+    // NEW: center storage at the destination so nearby ground does not outrank the stockpile.
+    public static void AircraftHaulingTest()
+    {
+        The.MapUI.ZoomToMapPosition(5, 2);
+        Expedition expedition = new Expedition(The.Sim.PlaySite.PlayerAllegiance, "Start", "Start", MapManager.TileToWorldPos(new Point(15, 75)));
+        PlacePerson("Ward", "Conlan", Reproduction.Male, new Point(5, 4), Color.White, 52f, noSkills: false, "blue1", expedition);
+        AddColonyVehicle(new Entity(GameData.Instance.AllEntityTypes["entity:skimmer"]), new Point(5, 6));
+        AddColonyItem("item:sentryWeaponMount", new Point(6, 2));
+        AddColonyItem("item:structurePanels", new Point(6, 3));
+        AddColonyItem("item:firewood", new Point(6, 4));
+
+        AddFinishedStructure("structure:sensor", new Point(5, 10), expedition);
+        AddFinishedStructure("structure:sensor", new Point(5, 28), expedition);
+        AddFinishedStructure("structure:sensor", new Point(5, 46), expedition);
+        AddFinishedStructure("structure:sensor", new Point(5, 64), expedition);
+        AddFinishedStructure("structure:sensor", new Point(5, 82), expedition);
+        QueueDebugScenarioCommand(0, CreateStockpile(expedition.OwnedEntities.ID, new Point(15, 75)));
     }
 
     // NEW: nearby destinations on a long trip exercise the pickup decision.

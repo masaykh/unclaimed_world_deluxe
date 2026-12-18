@@ -1081,10 +1081,22 @@ public class BaseDataLoader : DataLoader
 						SoundAndAnimationSet = new RandomSoundAndAnimationSet { BaseAnimations = new[] { "passenger_entry" } },
 						Playback = Playback.Forwards, StartingPoint = StartingPoint.Current, BlendMode = BlendMode.Additive, Looping = Looping.No, HoldOnExit = true
 					},
-					// The compiled open_for_loading clip has no channels; back_door_joint is in the separate skimmer clip.
-					// Restore the cargo-door animation after the model import is corrected.
+					// NEW: the rebuilt model has a cargo-door channel; Reverse closes it from its current pose.
+					new AnimConditionInfo
+					{
+						ConditionSet = new AnimConditions { Action = AnimAction.Containing, Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Cargo) },
+						SoundAndAnimationSet = new RandomSoundAndAnimationSet { BaseAnimations = new[] { "open_for_loading" } },
+						Playback = Playback.Forwards, StartingPoint = StartingPoint.Current, BlendMode = BlendMode.Additive, Looping = Looping.No, HoldOnExit = true
+					},
+					new AnimConditionInfo
+					{
+						ConditionSet = new AnimConditions { Action = AnimAction.Containing, Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Cargo, (int)AnimModifier.Reverse) },
+						SoundAndAnimationSet = new RandomSoundAndAnimationSet { BaseAnimations = new[] { "open_for_loading" } },
+						Playback = Playback.Backwards, StartingPoint = StartingPoint.Current, BlendMode = BlendMode.Additive, Looping = Looping.No, HoldOnExit = true
+					},
 				},
 
+				/* OLD?
 				// These legacy condition entries use the default BlendMode.Normal.
                 //
                 // Playback.Manual preserves the original value, but requires the client
@@ -1182,7 +1194,7 @@ public class BaseDataLoader : DataLoader
 							Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Open)
 						}
 					}
-				}
+				}*/
             }
 		};
 		entityType.LocomotorType = new LocomotorType

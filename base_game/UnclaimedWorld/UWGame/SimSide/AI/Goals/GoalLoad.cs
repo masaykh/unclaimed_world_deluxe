@@ -101,6 +101,8 @@ internal class GoalLoad : CompositeGoal
 			slots[0].GetEntryPoints(out var transformedEntry, out var transformedPointToFace);
 			AddSubgoal(new GoalMoveToPosition(entity, transformedEntry, null, GoalMoveToPosition.VehicleUse.NoVehicle));
 			AddSubgoal(new GoalTurnToFace(entity, transformedPointToFace.ToVector2()));
+			// NEW: open the cargo door only after the hauler reaches it.
+			AddSubgoal(GoalTakeoff.CreateCargoDoorOpenWait(entity, vehicleToLoad));
 			base.Status = Status.Active;
 		}
 		else

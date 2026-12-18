@@ -87,6 +87,8 @@ public class Snapshotter
 		AircraftPassengerDropoff = 14u,
 		// NEW: locomotors persist the aircraft's ground slide.
 		SlidingLocomotor = 15u
+		// NEW: needed if GoalWait persists animation conditions it replaces on entry.
+		// GoalWaitOpposingConditions = 16u
 	}
 
 	public struct TypeInformation

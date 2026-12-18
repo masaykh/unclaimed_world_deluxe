@@ -130,4 +130,38 @@ public sealed class SkimmerSoundTests
                 GameData.Instance.AllBodyTypes.Remove("mulevehicle");
         }
     }
+
+    [TestMethod]
+    public void SkimmerCargoDoorConditionsOpenAndReverseTheSameClip()
+    {
+        var types = new List<EntityType>();
+        bool addedBody = !GameData.Instance.AllBodyTypes.ContainsKey("mulevehicle");
+        if (addedBody)
+            GameData.Instance.AllBodyTypes["mulevehicle"] = new BodyType("mulevehicle");
+        try
+        {
+            typeof(BaseDataLoader).GetMethod("InitMiscEntityTypes", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, new object[] { types });
+            RenderAsModelType model = types.Single(t => t.KeyName == "entity:skimmer").RenderableType.RenderAsModelType;
+            var openRequest = GoalTakeoff.CargoDoorCondition(false);
+            var closeRequest = GoalTakeoff.CargoDoorCondition(true);
+            AnimConditionInfo open = model.FindBestParallelAnimInfo(openRequest);
+            AnimConditionInfo close = model.FindBestParallelAnimInfo(closeRequest);
+
+            foreach (AnimConditionInfo animation in new[] { open, close })
+            {
+                CollectionAssert.AreEqual(new[] { "open_for_loading" }, animation.SoundAndAnimationSet.BaseAnimations);
+                Assert.AreEqual(StartingPoint.Current, animation.StartingPoint);
+                Assert.AreEqual(BlendMode.Additive, animation.BlendMode);
+                Assert.AreEqual(Looping.No, animation.Looping);
+                Assert.IsTrue(animation.HoldOnExit);
+            }
+            Assert.AreEqual(Playback.Forwards, open.Playback);
+            Assert.AreEqual(Playback.Backwards, close.Playback);
+        }
+        finally
+        {
+            if (addedBody)
+                GameData.Instance.AllBodyTypes.Remove("mulevehicle");
+        }
+    }
 }

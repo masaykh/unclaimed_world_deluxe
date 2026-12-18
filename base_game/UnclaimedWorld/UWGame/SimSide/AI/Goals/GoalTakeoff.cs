@@ -358,12 +358,33 @@ namespace UWGame.SimSide.AI.Goals
             //));
         }
 
+        // NEW: takeoff reverses the cargo door's opening clip.
+        public static AnimConditions CargoDoorCondition(bool close)
+        {
+            return new AnimConditions
+            {
+                Action = AnimAction.Containing,
+                Modifiers = close
+                    ? new BitMask64(typeof(AnimModifier), (int)AnimModifier.Cargo, (int)AnimModifier.Reverse)
+                    : new BitMask64(typeof(AnimModifier), (int)AnimModifier.Cargo)
+            };
+        }
+
+        // NEW: cargo opening starts on arrival and clears its request when the wait ends.
+        public static GoalWait CreateCargoDoorOpenWait(Entity hauler, EntityID vehicle)
+        {
+            return new GoalWait(hauler, new List<AnimConditions> { CargoDoorCondition(false) }, 3d,
+                vehicle);
+        }
+
         private static IEnumerable<AnimConditions> TakeoffAnimationConditions()
         {
             yield return new AnimConditions { Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Pre, (int)AnimModifier.Right, (int)AnimModifier.Slow) };
             yield return new AnimConditions { Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Pre, (int)AnimModifier.Left, (int)AnimModifier.Slow) };
             yield return new AnimConditions { Action = AnimAction.Containing, Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Crew) };
             yield return new AnimConditions { Action = AnimAction.Containing, Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Passenger) };
+            // NEW: clear the cargo close request with the other takeoff requests.
+            yield return CargoDoorCondition(true);
         }
 
         public static IEnumerable<AnimConditions> LandingAnimationConditions()
