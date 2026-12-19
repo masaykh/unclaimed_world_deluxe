@@ -105,6 +105,10 @@ jobs:
       - name: No orphans
         run: sh tools/build/86-verify-no-orphans.sh
 
+      # Warn while Sim/Client decoupling is underway; add --strict once the reads are removed.
+      - name: Sim does not read client properties
+        run: sh tools/build/90-verify-sim-client-boundary.sh
+
   # CORE DOES NOT DEPEND ON MODS, checked by deleting them.
   #
   # The repository is organised around one rule: base_game is the original game plus the port and

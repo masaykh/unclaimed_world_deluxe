@@ -1,0 +1,5 @@
+<Project>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'UnclaimedWorld'">
+	<Analyzer Include="$(SimClientAnalyzerPath)" />
+  </ItemGroup>
+</Project>

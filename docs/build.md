@@ -342,6 +342,12 @@ they are correct.
 
 `tools/build/80-verify-modloader.sh` checks the mod loader the same way.
 
+`sh tools/build/90-verify-sim-client-boundary.sh` rebuilds the GL game with a compiler analyzer
+that warns when SimSide reads a client-side property. Method calls and direct property writes are
+allowed; reads of the Sim/common gateway to a client object are not themselves reported. CI runs
+the warning-only check during the refactor. Use `--strict` to make these warnings errors once the
+refactor is complete. It checks the compiled GL configuration, not inactive conditional branches.
+
 `sh tools/build/89-verify-new-assets.sh` builds the new skimmer assets into a temporary directory
 and checks the model, sound and dependent textures. It checks DesktopGL on all platforms and also
 DirectX on Windows; it does not launch the game or check the rendered result.
