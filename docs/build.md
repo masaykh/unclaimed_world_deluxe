@@ -1,9 +1,9 @@
 # Building
 
-The port targets **.NET 8** and **MonoGame 3.8.5.1 / DesktopGL**, and builds on Windows, Linux
-and macOS. DesktopGL is the only backend that ships: one build serves all three platforms, and
-the effects are OpenGL-profile everywhere, so **content is built once and used by every
-platform**.
+The port targets **.NET 8** and **MonoGame 3.8.5.1**. The DesktopGL build runs on Windows,
+Linux and macOS; a DirectX fallback also ships for Windows. GL effects use the OpenGL profile
+and DirectX effects use the DirectX profile. Newly added assets are not necessarily built by the
+release scripts; see [New assets](#new-assets) below.
 
 ## What you need
 
@@ -36,6 +36,62 @@ sh tools/build/60-package-gl.sh Release   # runs step 32 (music to Ogg, needs ff
 
 The result is `artifacts/package/UnclaimedWorld-GL/` — a self-contained, runnable game
 directory.
+
+### New assets
+
+`assets/Content/newAssets.txt` lists the new FBX models and WAV or MP3 sound effects to compile; their importer,
+processor and parameters live in `assets/Content/Content.mgcb`. The skimmer model and sound are
+listed there because their compiled XNBs are not committed. After pulling them, build the game and
+populate its working `Content/` from your own copy, then run in a POSIX shell (Git Bash on Windows):
+
+```sh
+sh tools/build/39-build-new-assets.sh                       # GL, debug_gl/Content
+sh tools/build/39-build-new-assets.sh --platform DX         # Windows only, debug_dx/Content
+sh tools/build/39-build-new-assets.sh --platform GL --content /path/to/working-game/Content
+```
+
+The default directories are under `artifacts/bin/UnclaimedWorld/`. `--content` must name an
+existing, populated directory for the chosen backend. Do not select the pristine Steam install.
+The script also supports `--stage DIR` to write the build to a separate directory without requiring
+existing game content; this includes the rebuilt `landscapeSquare_0.xnb`. The script merges into
+that directory and does not delete old files. `39-build-new-assets.sh` calls
+`38-build-models.sh` and `38-build-sounds.sh`; it stages both before copying their XNBs and
+generated textures with their relative paths. Existing matching files are overwritten; inspect
+texture names before adding another model. In `--content` mode the shared
+`landscapeSquare_0.xnb` must already exist and is not overwritten. The appropriate `Vehicle`
+effect must also be present in the game content.
+
+The build requires the .NET 8 SDK and the platform's MGCB dependencies; first use also requires
+network access to install the pinned `dotnet-mgcb` tool and restore processor packages. The
+skimmer model additionally needs its checked-in `Models/skimmerNewanimation.xml` and referenced
+textures. GL and DX are built separately: use the profile matching the game. The GL script is
+intended for Windows, Linux and macOS, and DX is Windows-only. Re-run after source changes or
+recreating the output. Release and package scripts do **not** run it automatically.
+
+To add a model or sound effect, add one relative `.fbx`, `.wav` or `.mp3` source path per line to `newAssets.txt`
+and a matching `#begin` and `/build` entry to `Content.mgcb`. Use the usual MGCB
+`/build:source;output` form if the output needs a different path. The selected asset's importer,
+processor and parameters come from its entry, not the global settings in `Content.mgcb`; the
+script chooses the backend and HiDef profile. For model authoring and animation-clip settings see
+[New 3D models](modding.md#new-3d-models-toolsbuild38-build-modelssh).
+
+The individual builders do not read `newAssets.txt`. Without a filter they attempt every FBX or
+WAV/MP3 sound-effect entry respectively in `Content.mgcb`, not just the new assets. The sound
+builder selects entries using `SoundEffectProcessor`, not `SongProcessor` music. Some original
+sources cannot be processed by the current pipeline, so an unfiltered build can fail; errors are
+not skipped.
+Use `--filter FILE` to select source paths instead (one relative path per line, blank lines and
+`#` comments allowed; filter file paths are relative to the repository root):
+
+```sh
+sh tools/build/38-build-models.sh artifacts/content/models --filter my-models.txt
+sh tools/build/38-build-sounds.sh --platform GL artifacts/content/sounds --filter my-sounds.txt
+```
+
+Without `OUT`, these directories are the defaults. The model builder uses DesktopGL; the sound
+builder accepts `--platform DX` on Windows. The top-level script splits `newAssets.txt` into
+filters and passes them to the builders. Paths may contain spaces, but not backslashes, semicolons,
+control characters, trailing whitespace, or `.` / `..` path components.
 
 ### …and for DirectX
 
@@ -285,6 +341,10 @@ rejects GL effects with *"This MGFX effect was built for a different platform!"*
 they are correct.
 
 `tools/build/80-verify-modloader.sh` checks the mod loader the same way.
+
+`sh tools/build/89-verify-new-assets.sh` builds the new skimmer assets into a temporary directory
+and checks the model, sound and dependent textures. It checks DesktopGL on all platforms and also
+DirectX on Windows; it does not launch the game or check the rendered result.
 
 `tools/build/88-verify-asset-case.sh` lists every asset and data name the code asks for in a
 different letter case from the file in your `Content/` and `data/` (the studio asks for

@@ -51,9 +51,9 @@ internal static class Program
 
     /// <summary>
     /// Game units per metre. A colonist (Models/man_idle, drawn at scale 1: humans set no
-    /// ModelScale) stands 24 units tall in the rest pose; taken as 1.75 m. The scale
-    /// tools/build/38-build-models.sh applies to a model made in metres, so it stands beside them
-    /// at true size. The MULE (entity:utilityvehicle) is drawn at ModelScale 2.
+    /// ModelScale) stands 24 units tall in the rest pose; taken as 1.75 m. Use this scale in a
+    /// metre-sized model's Content.mgcb entry so it stands beside them at true size.
+    /// The MULE (entity:utilityvehicle) is drawn at ModelScale 2.
     /// </summary>
     internal const float UnitsPerMetre = 13.75f;
 

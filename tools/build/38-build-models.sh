@@ -2,7 +2,7 @@
 # Builds new 3D models - FBX made in Blender - into model .xnb files the game loads, with the
 # studio's own model processors (tools/ModelPipeline, ported from original_src).
 #
-#   sh tools/build/38-build-models.sh [OUT]       every model in assets/port-models/models.txt
+#   sh tools/build/38-build-models.sh [OUT] [--filter FILE]  FBX entries in Content.mgcb (DesktopGL)
 #   sh tools/build/38-build-models.sh --selftest  build the stand-in cart and check it in the game's loader
 #   sh tools/build/38-build-models.sh --reference DIR
 #                                                  write DIR/model_reference.blend: the colonist,
@@ -11,23 +11,12 @@
 #                                                  skeleton and skinned mesh as the game holds them,
 #                                                  with studio clips as actions - to animate on
 #
-# OUT defaults to artifacts/content/models; a model lands at OUT/Models/<name>.xnb with its
-# textures beside it. Not packaged yet: nothing in the game asks for a new model until code does.
+# OUT defaults to artifacts/content/models; models and textures retain their content paths.
+# Without a filter every FBX entry is selected; settings come from Content.mgcb. For models
+# made in metres, set Scale=13.75 in their MGCB entry.
 #
-# WHAT IT BUILDS. mgcb's FBX importer is Assimp, which reads FBX 2011 and later - what Blender
-# writes. The studio's 247 sources in assets/Content/Models are ASCII FBX 6.1, which Assimp refuses;
-# none of them is rebuilt here, and none needs to be (docs/modding.md, "New 3D models").
-#
-# models.txt, one model per line:   <name> <processor> [Param=Value ...]
-#   AnimatedVehicleProcessor   rigid models: vehicles, tools, props (how the studio built the MULE)
-#   Clip                       a colonist animation made on the colonist rig (--rig): built with
-#                              the studio's AnimatedModelProcessor into Models/clips/<name>.xnb,
-#                              and added to man_idle and woman_idle when the game loads them
-#                              (UWGame.Port.ExtraClips). Name it man_<clip>; its start offset and
-#                              flags go in <name>.xml beside the FBX, as the studio's do.
-# Scale defaults to the game's units per metre (13.75: a colonist, drawn at scale 1, is 24 units
-# tall in the rest pose, taken as 1.75 m), so a model made at real size in metres stands beside
-# them at true size. Set Scale= on the line to override.
+# Assimp reads FBX 2011 and later. The studio's original ASCII FBX 6.1 files cannot be built
+# with it; see docs/modding.md, "New 3D models".
 #
 # THE EFFECTS ARE NOT COMPILED HERE. A model names its effect as a separate asset - ..\Vehicle or
 # ..\skinFX, as the studio's do - and the port builds those from assets/effects with ShadowDusk
@@ -43,13 +32,27 @@ UNITS_PER_METRE=13.75
 WORK="${TMPDIR:-/tmp}/uw-build-models"
 
 MODE=build
+if [ "${1:-}" = --asset-build ]; then
+  [ "$#" -eq 5 ] && [ "$4" = --filter ] || { echo 'FATAL: --asset-build needs PLATFORM OUT --filter FILE' >&2; exit 1; }
+  exec sh tools/build/_build-selected-assets.sh --platform "$2" --models-only --allow-empty --stage "$3" --filter "$5"
+fi
 case "$1" in
   --selftest) MODE=selftest; OUT="$WORK/selftest-out" ;;
   --reference) MODE=reference; REFDIR=${2:?usage: 38-build-models.sh --reference DIR} ;;
   --rig) MODE=rig; REFDIR=${2:?usage: 38-build-models.sh --rig DIR} ;;
-  *) OUT=${1:-artifacts/content/models} ;;
+  *)
+    OUT=artifacts/content/models
+    if [ "$#" -gt 0 ] && [ "$1" != --filter ]; then OUT=$1; shift; fi
+    case "$OUT" in -*) echo "FATAL: unknown option $OUT" >&2; exit 1 ;; esac
+    if [ "$#" -gt 0 ]; then
+      [ "$#" -eq 2 ] && [ "$1" = --filter ] && [ -n "$2" ] || { echo 'FATAL: expected --filter FILE' >&2; exit 1; }
+      exec sh tools/build/_build-selected-assets.sh --platform GL --models-only --stage "$OUT" --filter "$2"
+    fi ;;
 esac
 case "${OUT:-}" in ''|/*|?:*) ;; *) OUT="$UW_REPO/$OUT" ;; esac
+if [ "$MODE" = build ]; then
+  exec sh tools/build/_build-selected-assets.sh --platform GL --models-only --stage "$OUT"
+fi
 
 # ---- tools -------------------------------------------------------------------------------
 MG_VERSION=$(sed -n 's:.*<MonoGameVersion>\([^<]*\)</MonoGameVersion>.*:\1:p' Directory.Packages.props | head -1)
@@ -140,9 +143,6 @@ man_rtWalk Clip"
   else
     say "  SKIP  no Blender at $BLENDER (set UW_BLENDER): the animation round trip does not run"
   fi
-else
-  cp -r assets/port-models/. "$WORK/src/Models/"
-  LIST=$(grep -v '^[[:space:]]*#' assets/port-models/models.txt | grep -v '^[[:space:]]*$' || true)
 fi
 
 {
@@ -165,11 +165,6 @@ fi
     echo "/build:Models/$name.fbx;$dest"
   done
 } > "$WORK/src/models.mgcb"
-
-if [ -z "$LIST" ]; then
-  say "==> no models listed in assets/port-models/models.txt - nothing to build"
-  exit 0
-fi
 
 # ---- build ---------------------------------------------------------------------------------
 say "==> building models with mgcb $MG_VERSION and the studio's processors"

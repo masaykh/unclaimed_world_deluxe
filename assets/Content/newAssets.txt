@@ -1,0 +1,3 @@
+# Source paths relative to assets/Content, one per line. Settings live in Content.mgcb.
+Models/skimmerNew.fbx
+Sounds/vehicles/skimmer.wav

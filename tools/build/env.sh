@@ -33,6 +33,12 @@ fi
 # never written to.
 UW_GAME="${UW_GAME:-$UW_REPO/game}"
 
+# PowerShell can start Visual Studio's embedded Git sh with Windows system directories before
+# /usr/bin. Windows find.exe and sort.exe are not the POSIX commands these scripts expect.
+case "$(uname -s 2>/dev/null)" in
+  MINGW*|MSYS*|CYGWIN*) PATH="/usr/bin:$PATH" ;;
+esac
+
 # --- toolchain ---------------------------------------------------------------------------------
 if [ -z "$DOTNET" ]; then
   if command -v dotnet >/dev/null 2>&1; then

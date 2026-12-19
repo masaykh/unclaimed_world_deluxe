@@ -149,19 +149,24 @@ package is a separate directory.
 
 ### New 3D models: `tools/build/38-build-models.sh`
 
+The [new asset build](build.md#new-assets) reads `assets/Content/newAssets.txt` and passes model
+paths to `38-build-models.sh`. Run `38-build-models.sh [OUT] --filter FILE` directly to build
+selected models for DesktopGL, into `artifacts/content/models/` by default. Without a filter it
+attempts every FBX entry in `Content.mgcb`, including originals the current importer cannot read.
+
 A new rigid model (a cart, a vehicle, a tool) is made in Blender and built into a model `.xnb`
-with the studio's own processors, ported unchanged in `tools/ModelPipeline` (from
+with the studio's own processors in `tools/ModelPipeline` (from
 `original_src/AnimationComponentPipeline` and `VehiclePipeline`). Put the FBX and its textures
-in `assets/port-models/`, add a line to `assets/port-models/models.txt`, and run the script. It
-writes to `artifacts/content/models/`.
+in `assets/Content/Models/`, list the FBX in `newAssets.txt`, and add an entry to `Content.mgcb`
+using `FbxImporter` and `AnimatedVehicleProcessor`.
 
 **Making one.**
 - **Format: FBX from Blender** (binary 7.4, the default export). mgcb's importer, Assimp,
   reads FBX 2011 and later.
 - **Model in metres, at real size.** Make it inside the reference scene that
   `38-build-models.sh --reference DIR` writes (`model_reference.blend`): the colonist (1.76 m)
-  and the MULE as the game draws them. Face the way the MULE faces. The build scales metres to
-  game units (13.75 a metre).
+  and the MULE as the game draws them. Face the way the MULE faces. Set
+  `/processorParam:Scale=13.75` in the MGCB entry to scale metres to game units.
 - **Rigid, no armature deformation.** Name the body mesh `hull`, which is what
   `ModelData.DriverAttachor` and the passenger seats hang from by bone name. Put each wheel
   under its own empty: `wheel_rear_left_joint`, `wheel_rear_right_joint`, and
@@ -171,8 +176,9 @@ writes to `artifacts/content/models/`.
 - **One 256×256 TGA** (a power of two), assigned in the material and saved next to the FBX.
   A details map and a dirt map (also 256) are optional, as the MULE's are.
 
-**The studio's own FBX files.** All 247 sources in `assets/Content/Models` are ASCII FBX 6.1.
-mgcb's Assimp can't read them. Blender 4.5+ can, but only through its newer importer,
+**The studio's own FBX files.** The 247 original sources in `assets/Content/Models` are ASCII
+FBX 6.1; the later `skimmerNew.fbx` is a new asset. mgcb's Assimp can't read the original files.
+Blender 4.5+ can, but only through its newer importer,
 `bpy.ops.wm.fbx_import` (File → Import → FBX, built on ufbx); the older Python importer rejects
 them. That makes them usable as reference or for editing: a converted MULE builds back within 2%
 of the studio's. It does not make them exact for animation. The studio walk converted this way
@@ -213,8 +219,10 @@ colonist). Frame 0 is the rest pose, and the clip starts after it, as the studio
 studio's clips carry their start offset and flags in a sidecar `Models/<file>.xml`
 (`<startoffset>` in ticks, `<isgait>`, `<actionpoint>`), which the processor reads.
 
-**Adding it to the colonist.** In `assets/port-models/models.txt`, a line
-`man_<clip> Clip` builds the clip into `Models/clips/man_<clip>.xnb`. When the game loads
+**Adding it to the colonist.** List `Models/man_<clip>.fbx` in `newAssets.txt`, and give it an
+MGCB entry using `FbxImporter`, `AnimatedModelProcessor`, `/processorParam:Scale=13.75`, and
+`/build:Models/man_<clip>.fbx;Models/clips/man_<clip>.fbx`. This writes
+`Models/clips/man_<clip>.xnb`. When the game loads
 `man_idle` or `woman_idle`, `UWGame.Port.ExtraClips` (called from `UwContentManager.Load`) adds
 every `Models/clips/man_*` clip under its own name: `man_pushCart` becomes `pushCart`, and the
 woman gets the man's clips, as in the studio's project. The studio's clips are never replaced.
