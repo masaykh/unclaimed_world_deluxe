@@ -1,10 +1,10 @@
 ﻿<animation>
   <name>group1|Take 001</name>
-  <tickspersecond>25</tickspersecond>
+  <tickspersecond>24</tickspersecond>
   <animationsubset>
     <name>driver_entry</name>
-    <startframe>1</startframe>
-    <endframe>24</endframe>
+    <startframe>0</startframe>
+    <endframe>23</endframe>
     <includebone>canopy_joint1</includebone>
     <includebone>canopy_joint2</includebone>
     <includebone>canopy_joint3</includebone>
@@ -12,8 +12,8 @@
   </animationsubset>
   <animationsubset>
     <name>passenger_entry</name>
-    <startframe>25</startframe>
-    <endframe>50</endframe>
+    <startframe>24</startframe>
+    <endframe>49</endframe>
     <includebone>canopy_joint5</includebone>
     <includebone>canopy_joint6</includebone>
     <includebone>canopy_joint7</includebone>
@@ -21,40 +21,40 @@
   </animationsubset>
   <animationsubset>
     <name>open_for_loading</name>
-    <startframe>51</startframe>
-    <endframe>75</endframe>
+    <startframe>50</startframe>
+    <endframe>74</endframe>
     <includebone>back_door_joint</includebone>
   </animationsubset>
   <animationsubset>
     <name>raiselandinggear</name>
-    <startframe>76</startframe>
-    <endframe>100</endframe>
+    <startframe>75</startframe>
+    <endframe>99</endframe>
     <includebone>wheel_left_joint</includebone>
     <includebone>wheel_right_joint</includebone>
     <includebone>wheel_front_joint1</includebone>    
   </animationsubset>
   <animationsubset>
     <name>propeller_right_start</name>
-    <startframe>101</startframe>
-    <endframe>168</endframe>
+    <startframe>100</startframe>
+    <endframe>167</endframe>
     <includebone>propeller_joint_right</includebone>
   </animationsubset>
   <animationsubset>
     <name>propeller_right_stop</name>
-    <startframe>169</startframe>
-    <endframe>236</endframe>
+    <startframe>168</startframe>
+    <endframe>235</endframe>
     <includebone>propeller_joint_right</includebone>
   </animationsubset>
   <animationsubset>
     <name>propeller_left_start</name>
-    <startframe>237</startframe>
-    <endframe>304</endframe>
+    <startframe>236</startframe>
+    <endframe>303</endframe>
     <includebone>propeller_joint_left</includebone>
   </animationsubset>
   <animationsubset>
     <name>propeller_left_stop</name>
-    <startframe>305</startframe>
-    <endframe>372</endframe>
+    <startframe>304</startframe>
+    <endframe>371</endframe>
     <includebone>propeller_joint_left</includebone>
   </animationsubset>
 </animation>
