@@ -4191,8 +4191,8 @@ namespace UWGame.ClientSide.Renderables
 
                         RenderAsModel attachedEntity = attachedObject as RenderAsModel;
 
-
-                        attachedEntity.AnimatedModel.StandardDrawingWorldTransformation = attachedObject.CombinedTransform;
+                        // NEW: the debug monitor may override an attached model independently.
+                        attachedEntity.AnimatedModel.StandardDrawingWorldTransformation = attachedEntity.DebugAttachedTransform(attachedObject.CombinedTransform);
                         attachedEntity.AnimatedModel.CreateBoneTransformMatrixArray();
 
                         dirtLevel = 0f;

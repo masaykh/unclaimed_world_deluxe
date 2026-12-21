@@ -1,10 +1,12 @@
-using System.Collections.Concurrent;
+using System.Collections;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Microsoft.Xna.Framework;
+using UWGame.ClientSide.Renderables;
 using UWGame.Mods;
 using UWGame.SimSide.Entities;
 using UWGame.SimSide.Entities.Biological;
@@ -30,6 +32,9 @@ namespace UnclaimedWorld.Test
             StringAssert.Contains(page, "<title>UW debug monitor</title>");
             StringAssert.Contains(page, "/api/state", "the page asks for the snapshot");
             StringAssert.Contains(page, "Kill entity");
+            StringAssert.Contains(page, "oninput = scheduleTransform");
+            StringAssert.Contains(page, "Play animation");
+            StringAssert.Contains(page, "Reset model");
 
             DebugMonitorMod.Respond("/secrets", null, out _, out status);
             Assert.AreEqual(404, status);
@@ -120,6 +125,43 @@ namespace UnclaimedWorld.Test
         }
 
         [TestMethod]
+        public void DebugTransforms_UseAbsoluteAnglesAndScaleAttachedModelsAroundTheirAnchor()
+        {
+            var model = new RenderAsModel(null!, null!);
+            Matrix original = Matrix.CreateScale(2f) * Matrix.CreateTranslation(3f, 4f, 5f);
+            Assert.AreEqual(original, model.DebugAttachedTransform(original));
+            model.DebugYaw = MathHelper.PiOver2;
+            model.DebugScale = 1.5f;
+            Matrix transformed = model.DebugAttachedTransform(original);
+            Assert.AreEqual(original.Translation, transformed.Translation);
+            Assert.AreEqual(3f, transformed.Right.Length(), 0.0001f);
+            Assert.AreEqual(3f, transformed.Up.Length(), 0.0001f);
+            Assert.AreEqual(3f, transformed.Forward.Length(), 0.0001f);
+            Assert.AreEqual(0f, transformed.Forward.X, 0.0001f);
+            Assert.AreEqual(-3f, transformed.Forward.Y, 0.0001f);
+            model.DebugPitch = MathHelper.PiOver2;
+            Matrix pitched = RenderAsModel.DebugOrientation(model.DebugYaw.Value, model.DebugPitch, 0f);
+            Assert.AreEqual(1f, pitched.Forward.Length(), 0.0001f);
+            Assert.AreEqual(1f, Math.Abs(pitched.Forward.Z), 0.0001f);
+            Assert.AreEqual(0f, Vector3.Dot(pitched.Forward, pitched.Up), 0.0001f);
+        }
+
+        [TestMethod]
+        public void StopServer_ClearsTransientModelTransform()
+        {
+            var model = new RenderAsModel(null!, null!) { DebugYaw = 1f, DebugPitch = 2f, DebugRoll = 3f, DebugScale = 4f };
+            var flags = BindingFlags.Static | BindingFlags.NonPublic;
+            typeof(DebugMonitorMod).GetField("previewModel", flags)!.SetValue(null, model);
+            typeof(DebugMonitorMod).GetField("previewId", flags)!.SetValue(null, 12L);
+            DebugMonitorMod.StopServer();
+            Assert.IsNull(model.DebugYaw);
+            Assert.AreEqual(0f, model.DebugPitch);
+            Assert.AreEqual(0f, model.DebugRoll);
+            Assert.AreEqual(1f, model.DebugScale);
+            Assert.IsNull(typeof(DebugMonitorMod).GetField("previewModel", flags)!.GetValue(null));
+        }
+
+        [TestMethod]
         public async Task Commands_ArePostOnlyOriginCheckedAndBoundToTheSnapshotSession()
         {
             var probe = new TcpListener(IPAddress.Loopback, 0);
@@ -160,19 +202,50 @@ namespace UnclaimedWorld.Test
                 typeof(DebugMonitorMod).GetField("lastSnapshotMs", flags)!.SetValue(null, clock.ElapsedMilliseconds);
                 Assert.AreEqual(HttpStatusCode.Conflict, await Send("/api/command?action=destroy&id=12&session=old"));
                 Assert.AreEqual(HttpStatusCode.Conflict, await Send("/api/command?action=kill&id=56&session=old"));
+                const string transform = "/api/command?action=transform&id=12&session=test-session&yaw=90&pitch=-20&roll=30&scale=1.5";
+                const string play = "/api/command?action=play&id=12&session=test-session&animation=walk&loop=true";
+                Assert.AreEqual(HttpStatusCode.BadRequest, await Send(transform.Replace("yaw=90", "yaw=NaN")));
+                Assert.AreEqual(HttpStatusCode.BadRequest, await Send(transform.Replace("scale=1.5", "scale=0")));
+                Assert.AreEqual(HttpStatusCode.BadRequest, await Send(transform.Replace("pitch=-20", "pitch=181")));
+                Assert.AreEqual(HttpStatusCode.BadRequest, await Send(play.Replace("loop=true", "loop=maybe")));
+                Assert.AreEqual(HttpStatusCode.BadRequest, await Send(play.Replace("animation=walk", "animation=")));
+                Assert.AreEqual(HttpStatusCode.Conflict, await Send(transform.Replace("session=test-session", "session=old")));
                 Assert.AreEqual(HttpStatusCode.Accepted, await Send(command, $"http://localhost:{port}"));
                 Assert.AreEqual(HttpStatusCode.Accepted, await Send(kill, $"http://localhost:{port}"));
+                Assert.AreEqual(HttpStatusCode.Accepted, await Send(transform));
+                Assert.AreEqual(HttpStatusCode.Accepted, await Send(play));
                 await http.GetAsync("/api/state?cat=creatures&id=34");
 
-                var queue = (ConcurrentQueue<(string Session, long EntityId, string Action)>)typeof(DebugMonitorMod).GetField("commands", flags)!.GetValue(null)!;
-                Assert.IsTrue(queue.TryDequeue(out var queued));
-                Assert.AreEqual("test-session", queued.Session);
-                Assert.AreEqual(12L, queued.EntityId, "a later selection must not change the command target");
-                Assert.AreEqual("destroy", queued.Action);
-                Assert.IsTrue(queue.TryDequeue(out queued));
-                Assert.AreEqual("test-session", queued.Session);
-                Assert.AreEqual(56L, queued.EntityId);
-                Assert.AreEqual("kill", queued.Action);
+                var queue = (IEnumerable)typeof(DebugMonitorMod).GetField("commands", flags)!.GetValue(null)!;
+                object[] queued = queue.Cast<object>().ToArray();
+                Assert.AreEqual(4, queued.Length);
+                object? Value(int index, string property) => queued[index].GetType().GetProperty(property)!.GetValue(queued[index]);
+                Assert.AreEqual("test-session", Value(0, "Session"));
+                Assert.AreEqual(12L, Value(0, "EntityId"), "a later selection must not change the command target");
+                Assert.AreEqual("destroy", Value(0, "Action"));
+                Assert.AreEqual(56L, Value(1, "EntityId"));
+                Assert.AreEqual("kill", Value(1, "Action"));
+                Assert.AreEqual(90f, Value(2, "Yaw"));
+                Assert.AreEqual(-20f, Value(2, "Pitch"));
+                Assert.AreEqual(30f, Value(2, "Roll"));
+                Assert.AreEqual(1.5f, Value(2, "Scale"));
+                Assert.AreEqual("walk", Value(3, "Animation"));
+                Assert.AreEqual(true, Value(3, "Loop"));
+
+                var entity = (Entity)RuntimeHelpers.GetUninitializedObject(typeof(Entity));
+                var renderable = (Renderable)RuntimeHelpers.GetUninitializedObject(typeof(Renderable));
+                var model = new RenderAsModel(entity, renderable) { AnimatedModel = new StiffAnimatedModel() };
+                entity.Renderable = renderable;
+                renderable.RenderAsModel = model;
+                var apply = typeof(DebugMonitorMod).GetMethod("ApplyPreview", flags)!;
+                apply.Invoke(null, new[] { queued[2], entity });
+                Assert.IsNull(model.DebugYaw, "a command for a previously selected entity is refused");
+                typeof(DebugMonitorMod).GetField("watchedId", flags)!.SetValue(null, 12L);
+                apply.Invoke(null, new[] { queued[2], entity });
+                Assert.AreEqual(MathHelper.PiOver2, model.DebugYaw!.Value, 0.0001f);
+                Assert.AreEqual(MathHelper.ToRadians(-20f), model.DebugPitch, 0.0001f);
+                Assert.AreEqual(MathHelper.ToRadians(30f), model.DebugRoll, 0.0001f);
+                Assert.AreEqual(1.5f, model.DebugScale);
             }
             finally
             {

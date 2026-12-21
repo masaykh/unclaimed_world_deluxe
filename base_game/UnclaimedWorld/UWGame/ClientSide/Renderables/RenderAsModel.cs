@@ -401,6 +401,85 @@ namespace UWGame.ClientSide.Renderables
         }
 
 
+        // NEW: transient debug-monitor preview; never changes the entity or its saved state.
+        public float? DebugYaw;
+        public float DebugPitch;
+        public float DebugRoll;
+        public float DebugScale = 1f;
+        public bool DebugAnimationActive { get; private set; }
+        public bool DebugCanAnimate => canAnimate && mainAnimation != null && ModelAnimator != null;
+        private bool debugHideHandAttachments;
+
+        public bool StartDebugAnimation(string key, bool loop)
+        {
+            if (!DebugCanAnimate || !ModelAnimator.AnimationControllers.ContainsKey(key))
+                return false;
+            if (!DebugAnimationActive)
+                debugHideHandAttachments = Renderable.HideHandAttachments;
+            foreach (var controller in ModelAnimator.AnimationControllers.Values)
+                controller.AnimationEnded -= PickNewRandomAnim;
+            mainAnimation.StopAnimation();
+            secondGaitAnimation.StopAnimation();
+            foreach (var track in additionalAnimationTracks)
+                track.StopAnimation();
+            DebugAnimationActive = true;
+            // An empty normal track starts immediately and honors the clip's start offset.
+            StartAnimation(key, mainAnimation, Playback.Forwards, StartingPoint.FromBeginning,
+                BlendMode.Normal, 1f, loop ? Looping.Yes : Looping.No);
+            return true;
+        }
+
+        public void StopDebugAnimation(bool restore = true)
+        {
+            if (!DebugAnimationActive)
+                return;
+            DebugAnimationActive = false;
+            mainAnimation.StopAnimation();
+            animationFlagsAreDirty = true;
+            if (!restore)
+                return;
+            Renderable.HideHandAttachments = debugHideHandAttachments;
+            // Reconcile conditions and parallel clips that may have changed during the preview.
+            foreach (var animation in activeParallelAnimations.Keys)
+                Renderable.ApplyAnimationMeshVisibilityOnExit(animation);
+            activeParallelAnimations.Clear();
+            previousMainGait = null;
+            if (RenderAsModelType.AnimConditions != null || RenderAsModelType.DefaultInfo != null)
+            {
+                RenderAsModelType.FindBestAnimInfo(Renderable.AnimConditions, out AnimConditionInfo info);
+                if (info != null)
+                    AdoptAnimInfo(info);
+            }
+        }
+
+        // NEW: attached models are drawn with their attachor's combined transform instead.
+        public Matrix DebugAttachedTransform(Matrix combined)
+        {
+            if (!DebugYaw.HasValue)
+                return combined;
+            Matrix orientation = DebugOrientation(DebugYaw.Value, DebugPitch, DebugRoll);
+            Vector3 scale = new Vector3(combined.Right.Length(), combined.Up.Length(), combined.Backward.Length()) * DebugScale;
+            Matrix result = Matrix.CreateScale(scale) * orientation;
+            result.Translation = combined.Translation;
+            return result;
+        }
+
+        public static Matrix DebugOrientation(float yaw, float pitch, float roll)
+        {
+            Vector3 direction = new Vector3(-(float)Math.Cos(yaw), -(float)Math.Sin(yaw), 0f);
+            Vector3 up = -Vector3.UnitZ;
+            Vector3 right = Vector3.Cross(direction, up);
+            Matrix rotation = Matrix.CreateFromAxisAngle(right, pitch);
+            direction = Vector3.TransformNormal(direction, rotation);
+            up = Vector3.TransformNormal(up, rotation);
+            up = Vector3.TransformNormal(up, Matrix.CreateFromAxisAngle(direction, roll));
+            Matrix orientation = Matrix.Identity;
+            orientation.Forward = direction;
+            orientation.Up = up;
+            orientation.Right = Vector3.Cross(direction, up);
+            return orientation;
+        }
+
         public void SetAnimFlagsDirty()
         {
             animationFlagsAreDirty = true;
@@ -616,6 +695,15 @@ namespace UWGame.ClientSide.Renderables
             var vehicle = base.ParentEntity?.Vehicle;
             bool isVehicle = vehicle != null;
             float rotation = isVehicle ? Common.VectorToAngle(facingNormal) : base.Parent.Rotation;
+            // NEW: the debug monitor changes only the drawn model, not simulation orientation or size.
+            if (DebugYaw.HasValue && transformations == AnimatedModel.Transformations.All)
+            {
+                Matrix orientation = DebugOrientation(DebugYaw.Value, DebugPitch, DebugRoll);
+                float previewScale = scale * DebugScale;
+                AnimatedModel.ComputeMatricesForDrawing(orientation.Forward, orientation.Up, orientation.Right, previewScale, location, ModelData.ModelOffset, transformations);
+                AnimatedModel.ModelAnimator.ComputeTransformsForAttachedObjects(previewScale);
+                return;
+            }
             ComputeMatricesForDrawing(transformations, scale, location, facingNormal, rotation,
                 isVehicle ? vehicle.Roll : null, isVehicle ? vehicle.Pitch : null);
         }
@@ -904,8 +992,8 @@ namespace UWGame.ClientSide.Renderables
 
         private void UpdateGaitAnimation()
         {
-
-            if (SelectedAnimInfo == null || SelectedAnimInfo.GaitSetKey == null)
+            // NEW: keep movement from replacing a debug-monitor animation.
+            if (DebugAnimationActive || SelectedAnimInfo == null || SelectedAnimInfo.GaitSetKey == null)
                 return;
 
 
@@ -2012,6 +2100,9 @@ namespace UWGame.ClientSide.Renderables
                 return;
             }
             ((AnimationController)sender).AnimationEnded -= PickNewRandomAnim;
+            // NEW: a previously scheduled random switch must not interrupt a monitor preview.
+            if (DebugAnimationActive)
+                return;
             if (SelectedAnimInfo.SoundAndAnimationSet == null || SelectedAnimInfo.SoundAndAnimationSet.BaseAnimations == null || !SelectedAnimInfo.SoundAndAnimationSet.BaseAnimations.Contains(((AnimationController)sender).AnimationInfo.Name))
             {
                 return;
@@ -2575,6 +2666,9 @@ namespace UWGame.ClientSide.Renderables
         public void StartAdditionalAnimation(string animKey, Playback playback, StartingPoint startingPoint,
                                     BlendMode mode, float speedFactor = 1f, Looping looping = Looping.No, float? startOffsetToAdd = null)
         {
+            // NEW: simulation requests must not replace the monitor's preview.
+            if (DebugAnimationActive)
+                return;
             // Additive clips need independent tracks so they can contribute simultaneously.
             if (mode == BlendMode.Additive && animKey != null)
             {
@@ -2736,6 +2830,9 @@ namespace UWGame.ClientSide.Renderables
 
         public void UpdateAnimationConditionState()
         {
+            // NEW: retain dirty flags until the debug monitor releases animation control.
+            if (DebugAnimationActive)
+                return;
             if (animationFlagsAreDirty)
             {
                 UpdateParallelAnimations();

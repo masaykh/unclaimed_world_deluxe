@@ -23,7 +23,11 @@ public static class DebugMonitorPage
   body { margin:0; background:var(--bg); color:var(--text); font:13px/1.45 Consolas, "DejaVu Sans Mono", Menlo, monospace; }
   header { position:sticky; top:0; z-index:2; background:var(--panel); border-bottom:1px solid var(--line); padding:8px 12px; display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; }
   header h1 { font-size:14px; margin:0 8px 0 0; color:var(--accent); }
-  select, input[type=text] { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:4px; padding:4px 6px; font:inherit; }
+  select, input[type=text], input[type=number] { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:4px; padding:4px 6px; font:inherit; }
+  input[type=number] { width:80px; }
+  #modelControls { margin:10px 12px 0; padding:10px; display:none; }
+  #modelControls .controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:8px; }
+  #modelControls p { margin:4px 0; color:var(--dim); }
   button { background:var(--panel); color:var(--warn); border:1px solid var(--line); border-radius:4px; padding:4px 6px; font:inherit; cursor:pointer; }
   button:disabled { color:var(--dim); cursor:default; }
   #entity { min-width:320px; max-width:46vw; }
@@ -64,6 +68,23 @@ public static class DebugMonitorPage
   <span id="commandStatus" role="status"></span>
   <span id="status">connecting...</span>
 </header>
+<section id="modelControls" aria-label="Model preview">
+  <strong>Model preview: <span id="modelName"></span></strong>
+  <p>Client-only overrides; the simulation and AI continue running. Angles are degrees; scale is a multiplier. Reset or select another entity to return control to the game.</p>
+  <div class="controls">
+    <label>Yaw <input id="yaw" type="number" min="-360" max="360" step="any"></label>
+    <label>Pitch <input id="pitch" type="number" min="-180" max="180" step="any"></label>
+    <label>Roll <input id="roll" type="number" min="-180" max="180" step="any"></label>
+    <label>Scale <input id="scale" type="number" min="0.05" max="20" step="any"></label>
+  </div>
+  <div class="controls">
+    <label>Animation <select id="animation"></select></label>
+    <label><input id="loop" type="checkbox" checked> loop</label>
+    <button id="play" type="button">Play animation</button>
+    <button id="reset" type="button">Reset model</button>
+    <span id="previewState"></span>
+  </div>
+</section>
 <main id="main"><div class="note">Waiting for the game...</div></main>
 <script>
 "use strict";
@@ -125,13 +146,39 @@ function fillList(st) {
   $("entity").innerHTML = h;
   $("entity").value = entityId ?? "";
 }
-let latest = null, commandPending = false;
+const transformNames = ["yaw", "pitch", "roll", "scale"];
+let latest = null, commandPending = false, modelKey = null, resultVersion = null;
+let transformTimer = null, pendingTransform = null;
+function cancelTransform() {
+  clearTimeout(transformTimer);
+  transformTimer = null;
+  pendingTransform = null;
+}
+function updateModelControls(d) {
+  const model = d && !d.gone && d.id === entityId ? d.model : null;
+  $("modelControls").style.display = model ? "block" : "none";
+  if (!model) { cancelTransform(); modelKey = null; return; }
+  const key = latest.session + ":" + d.id + ":" + model.name;
+  if (key !== modelKey) {
+    cancelTransform();
+    modelKey = key;
+    for (const name of transformNames) $(name).value = Number(model[name].toFixed(2));
+    $("animation").innerHTML = model.animations.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join("");
+  }
+  $("modelName").textContent = model.name;
+  $("previewState").textContent = model.playing ? "Animation override active" : "";
+}
 function updateCommandButton() {
   const d = latest && latest.detail;
   const disabled = commandPending || $("pause").checked || !latest || !latest.game || !latest.session ||
     entityId == null || !d || d.gone || d.id !== entityId;
   $("destroy").disabled = disabled;
   $("kill").disabled = disabled || !d.canKill;
+  const transformDisabled = $("pause").checked || !latest || !latest.game || !latest.session ||
+    entityId == null || !d || d.gone || d.id !== entityId || !d.model;
+  for (const name of transformNames) $(name).disabled = transformDisabled;
+  $("play").disabled = disabled || !d.model || !d.model.animations.length;
+  $("reset").disabled = disabled || !d.model;
 }
 async function poll() {
   if (!$("pause").checked) {
@@ -154,15 +201,23 @@ async function poll() {
         }
         fillCategories(st);
         if (st.category === category) fillList(st);
+        if (st.commandResultVersion !== resultVersion && !commandPending) {
+          resultVersion = st.commandResultVersion;
+          if (st.commandResult) $("commandStatus").textContent = st.commandResult;
+          if (st.commandResult === "Model returned to simulation control.") modelKey = null;
+        }
         // the snapshot may still be for the previous pick: wait for the one asked for
         const d = st.detail && st.detail.id === entityId ? st.detail : (entityId == null ? null : undefined);
         if (d !== undefined) {
+          updateModelControls(d);
           const sig = JSON.stringify(d);
           if (sig !== lastDetail) { lastDetail = sig; render(d); }
-        }
+        } else updateModelControls(null);
       }
+      if (!st.game) updateModelControls(null);
     } catch (e) {
       latest = null;
+      updateModelControls(null);
       $("status").textContent = "the game is not answering - is it running with DEBUG MONITOR on?";
       $("status").className = "bad";
     }
@@ -176,16 +231,17 @@ $("entity").onchange = () => {
   entityId = v === "" ? null : Number(v);
   $("follow").checked = false;
   lastDetail = "";
+  updateModelControls(null);
   updateCommandButton();
 };
-$("pause").onchange = updateCommandButton;
-async function sendCommand(action) {
-  if ($(action).disabled) return;
+$("pause").onchange = () => { if ($("pause").checked) cancelTransform(); updateCommandButton(); };
+async function sendCommand(action, extra = {}) {
+  if (action === "transform" ? $("yaw").disabled || commandPending : $(action).disabled) return;
   const d = latest.detail, session = latest.session;
   commandPending = true;
   updateCommandButton();
   try {
-    const q = new URLSearchParams({ action, id: String(d.id), session });
+    const q = new URLSearchParams({ action, id: String(d.id), session, ...extra });
     const r = await fetch("/api/command?" + q, { method: "POST", headers: { "X-UW-Debug-Monitor": "1" } });
     $("commandStatus").textContent = await r.text();
   } catch (e) {
@@ -193,10 +249,30 @@ async function sendCommand(action) {
   } finally {
     commandPending = false;
     updateCommandButton();
+    if (pendingTransform && transformTimer === null) flushTransform();
   }
 }
+function flushTransform() {
+  transformTimer = null;
+  if (commandPending || !pendingTransform) return;
+  const pending = pendingTransform;
+  pendingTransform = null;
+  if (modelKey === pending.key && !$("yaw").disabled) sendCommand("transform", pending.values);
+}
+function scheduleTransform() {
+  cancelTransform();
+  if (transformNames.some(n => !$(n).value || !$(n).checkValidity())) {
+    $("commandStatus").textContent = "Enter valid angles and scale (see the input limits).";
+    return;
+  }
+  pendingTransform = { key: modelKey, values: Object.fromEntries(transformNames.map(n => [n, $(n).value])) };
+  transformTimer = setTimeout(flushTransform, 150);
+}
+for (const name of transformNames) $(name).oninput = scheduleTransform;
 $("kill").onclick = () => sendCommand("kill");
 $("destroy").onclick = () => sendCommand("destroy");
+$("play").onclick = () => sendCommand("play", { animation: $("animation").value, loop: String($("loop").checked) });
+$("reset").onclick = () => { cancelTransform(); sendCommand("reset"); };
 $("filter").oninput = () => { lastList = ""; if (latest && latest.game && latest.category === category) fillList(latest); };
 poll();
 </script>

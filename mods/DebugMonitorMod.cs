@@ -5,11 +5,14 @@ using System.Collections.Concurrent;
 using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Globalization;
+using System.Linq;
 using System.Net;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
+using Microsoft.Xna.Framework;
+using UWGame.ClientSide.Renderables;
 using UWGame.SimSide;
 using UWGame.SimSide.AI.Goals;
 using UWGame.SimSide.Entities;
@@ -123,7 +126,9 @@ public static class DebugMonitorMod
 
     private static volatile string sessionToken;
 
-    private static readonly ConcurrentQueue<(string Session, long EntityId, string Action)> commands = new();
+    private sealed record Command(string Session, long EntityId, string Action, float Yaw, float Pitch, float Roll, float Scale, string Animation, bool Loop);
+
+    private static readonly ConcurrentQueue<Command> commands = new();
 
     // ---------------------------------------------------------------- game thread
 
@@ -143,6 +148,11 @@ public static class DebugMonitorMod
 
     private static object sessionSite;
 
+    private static RenderAsModel previewModel;
+    private static long previewId = -1;
+    private static string commandResult;
+    private static long commandResultVersion;
+
     /// <summary>The page's address while the server runs, otherwise null.</summary>
     public static string Url => listener == null ? null : "http://localhost:" + listeningPort + "/";
 
@@ -150,7 +160,7 @@ public static class DebugMonitorMod
     /// Starts or stops the server to match the switch, and refreshes the snapshot on its interval.
     /// Called every client update; returns on its first lines unless the switch is on.
     /// </summary>
-    public static void Tick()
+    public static void Tick(GameTime gameTime)
     {
         if (!Enabled.On)
         {
@@ -185,10 +195,18 @@ public static class DebugMonitorMod
         object site = sim?.Mode == Sim.EngineMode.Game ? sim.PlaySite : null;
         if (sim != sessionSim || site != sessionSite)
         {
+            ClearPreview(false);
+            commandResult = null;
             sessionSim = sim;
             sessionSite = site;
             sessionToken = site == null ? null : Guid.NewGuid().ToString("N");
             Interlocked.Exchange(ref lastSnapshotMs, long.MinValue);
+        }
+        if (previewModel != null)
+        {
+            bool modelStillExists = Entity.FindByID((EntityID)previewId)?.Renderable?.RenderAsModel == previewModel;
+            if (!modelStillExists || Interlocked.Read(ref watchedId) != previewId)
+                ClearPreview(modelStillExists);
         }
         while (commands.TryDequeue(out var command))
         {
@@ -197,14 +215,23 @@ public static class DebugMonitorMod
                 Entity entity = Entity.FindByID((EntityID)command.EntityId);
                 if (command.Action == "destroy")
                 {
+                    if (command.EntityId == previewId) ClearPreview();
                     entity?.Destroy();
                 }
                 else if (command.Action == "kill" && CanKill(entity))
                 {
+                    if (command.EntityId == previewId) ClearPreview();
                     entity.Kill(null);
+                }
+                else if (command.Action == "transform" || command.Action == "play" || command.Action == "reset")
+                {
+                    ApplyPreview(command, entity);
                 }
             }
         }
+        // Renderables normally stop updating while paused; the requested preview is client time.
+        if (sim?.IsPaused == true && previewModel?.DebugAnimationActive == true)
+            previewModel.Update(gameTime);
         long now = clock.ElapsedMilliseconds;
         if (lastSnapshotMs != long.MinValue && now - lastSnapshotMs < SnapshotMs)
         {
@@ -212,6 +239,58 @@ public static class DebugMonitorMod
         }
         Interlocked.Exchange(ref lastSnapshotMs, now);
         stateJson = Snapshot();
+    }
+
+    private static void ClearPreview(bool restoreAnimation = true)
+    {
+        if (previewModel != null)
+        {
+            previewModel.DebugYaw = null;
+            previewModel.DebugPitch = 0f;
+            previewModel.DebugRoll = 0f;
+            previewModel.DebugScale = 1f;
+            previewModel.StopDebugAnimation(restoreAnimation);
+        }
+        previewModel = null;
+        previewId = -1;
+    }
+
+    private static void ApplyPreview(Command command, Entity entity)
+    {
+        commandResultVersion++;
+        Interlocked.Exchange(ref lastSnapshotMs, long.MinValue);
+        RenderAsModel model = entity?.Renderable?.RenderAsModel;
+        if (command.EntityId != Interlocked.Read(ref watchedId) || model?.AnimatedModel == null)
+        {
+            commandResult = "Preview failed: the selected entity or its model is no longer available.";
+            return;
+        }
+        if (previewModel != model)
+        {
+            ClearPreview();
+            previewModel = model;
+            previewId = command.EntityId;
+        }
+        if (command.Action == "reset")
+        {
+            ClearPreview();
+            commandResult = "Model returned to simulation control.";
+        }
+        else if (command.Action == "transform")
+        {
+            const float radians = (float)(Math.PI / 180.0);
+            model.DebugYaw = command.Yaw * radians;
+            model.DebugPitch = command.Pitch * radians;
+            model.DebugRoll = command.Roll * radians;
+            model.DebugScale = command.Scale;
+            commandResult = "Model transform applied.";
+        }
+        else
+        {
+            commandResult = model.StartDebugAnimation(command.Animation, command.Loop)
+                ? "Playing " + command.Animation + "."
+                : "Preview failed: that animation is not available on this model.";
+        }
     }
 
     /// <summary>
@@ -306,6 +385,8 @@ public static class DebugMonitorMod
         {
             ["game"] = true,
             ["session"] = sessionToken,
+            ["commandResult"] = commandResult,
+            ["commandResultVersion"] = commandResultVersion,
             ["day"] = sim.DateAndTime == null ? 0.0 : Math.Round(sim.DateAndTime.CurrentTimeDateYear.TotalDays, 3),
             ["categories"] = categories,
             ["category"] = category,
@@ -389,7 +470,26 @@ public static class DebugMonitorMod
             ["name"] = Label(entity),
             ["category"] = category,
             ["canKill"] = CanKill(entity),
+            ["model"] = ModelDetail(entity),
             ["sections"] = sections,
+        };
+    }
+
+    private static object ModelDetail(Entity entity)
+    {
+        RenderAsModel model = entity.Renderable?.RenderAsModel;
+        if (model?.AnimatedModel == null)
+            return null;
+        const float degrees = (float)(180.0 / Math.PI);
+        return new Dictionary<string, object>
+        {
+            ["name"] = model.FinalModelName,
+            ["yaw"] = model.DebugYaw.HasValue ? model.DebugYaw.Value * degrees : Common.VectorToAngle(entity.FacingNormal) * degrees,
+            ["pitch"] = model.DebugPitch * degrees,
+            ["roll"] = model.DebugRoll * degrees,
+            ["scale"] = model.DebugScale,
+            ["animations"] = model.DebugCanAnimate ? model.ModelAnimator.AnimationControllers.Keys.OrderBy(key => key, StringComparer.Ordinal).ToArray() : Array.Empty<string>(),
+            ["playing"] = model.DebugAnimationActive,
         };
     }
 
@@ -739,6 +839,8 @@ public static class DebugMonitorMod
     {
         HttpListener l = listener;
         listener = null;
+        ClearPreview();
+        commandResult = null;
         sessionToken = null;
         sessionSim = null;
         sessionSite = null;
@@ -817,10 +919,26 @@ public static class DebugMonitorMod
             return "Command origin is not allowed.";
         }
         string action = query?["action"];
-        if ((action != "destroy" && action != "kill") || !long.TryParse(query?["id"], NumberStyles.None, CultureInfo.InvariantCulture, out long id) || id < 0)
+        if ((action != "destroy" && action != "kill" && action != "transform" && action != "play" && action != "reset")
+            || !long.TryParse(query?["id"], NumberStyles.None, CultureInfo.InvariantCulture, out long id) || id < 0)
         {
             status = 400;
             return "Invalid command or entity ID.";
+        }
+        float yaw = 0, pitch = 0, roll = 0, scale = 1;
+        string animation = query?["animation"];
+        bool loop = query?["loop"] == "true";
+        if (action == "transform" && (!TryNumber(query["yaw"], -360, 360, out yaw)
+            || !TryNumber(query["pitch"], -180, 180, out pitch) || !TryNumber(query["roll"], -180, 180, out roll)
+            || !TryNumber(query["scale"], 0.05f, 20, out scale)))
+        {
+            status = 400;
+            return "Invalid transform: yaw must be -360..360, pitch and roll -180..180, and scale 0.05..20.";
+        }
+        if (action == "play" && (string.IsNullOrEmpty(animation) || animation.Length > 256 || (query["loop"] != "true" && query["loop"] != "false")))
+        {
+            status = 400;
+            return "Invalid animation or loop setting.";
         }
         string session = sessionToken;
         long last = Interlocked.Read(ref lastSnapshotMs);
@@ -834,9 +952,15 @@ public static class DebugMonitorMod
             status = 429;
             return "Too many commands are waiting.";
         }
-        commands.Enqueue((session, id, action));
+        commands.Enqueue(new Command(session, id, action, yaw, pitch, roll, scale, animation, loop));
         status = 202;
-        return action == "kill" ? "Kill command queued." : "Destroy command queued.";
+        return "Command queued.";
+    }
+
+    private static bool TryNumber(string value, float min, float max, out float number)
+    {
+        return float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out number)
+            && float.IsFinite(number) && number >= min && number <= max;
     }
 
     /// <summary>

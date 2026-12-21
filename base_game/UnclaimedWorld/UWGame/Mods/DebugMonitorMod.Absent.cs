@@ -17,7 +17,7 @@ public static class DebugMonitorMod
     }
 
     /// <summary>Listens on nothing. The studio's retail game had no developer window at all.</summary>
-    public static void Tick()
+    public static void Tick(Microsoft.Xna.Framework.GameTime gameTime)
     {
     }
 }

@@ -261,6 +261,60 @@ public sealed class AdditiveAnimationTests
         }
     }
 
+    [TestMethod]
+    public void DebugPreviewOverridesTracksUntilReleased()
+    {
+        var preview = Controller("preview", Matrix.Identity);
+        var other = Controller("other", Matrix.Identity);
+        var animator = Animator(Array.Empty<BonePose>(), preview, other);
+        var type = new EntityType();
+        typeof(EntityType).GetProperty("RenderableTypeMode")!.SetValue(type, new RenderableType { RenderAsModelType = new RenderAsModelType() });
+        var entity = (Entity)RuntimeHelpers.GetUninitializedObject(typeof(Entity));
+        typeof(Entity).GetProperty("EntityType")!.SetValue(entity, type);
+        var renderable = new Renderable(entity, new RenderableType());
+        var model = new RenderAsModel(entity, renderable) { AnimatedModel = new StiffAnimatedModel { ModelAnimator = animator }, ModelAnimator = animator };
+        var main = new AnimationTrack(animator, AnimationTrack.TrackType.Main);
+        var gait = new AnimationTrack(animator, AnimationTrack.TrackType.ExtraGait);
+        var additional = new List<AnimationTrack> { new(animator, AnimationTrack.TrackType.Additional), new(animator, AnimationTrack.TrackType.Additional) };
+        SetField(model, "mainAnimation", main);
+        SetField(model, "secondGaitAnimation", gait);
+        SetField(model, "additionalAnimationTracks", additional);
+        var previousClient = The.Client;
+        try
+        {
+            The.Client = (Client)RuntimeHelpers.GetUninitializedObject(typeof(Client));
+            The.Client.ClientRandomGenerator = new RandomGenerator(7, RandomGenerator.GeneratorType.Client);
+            renderable.HideHandAttachments = true;
+            Start(additional[0], other, BlendMode.Normal);
+            Assert.IsFalse(model.StartDebugAnimation("missing", true));
+            Assert.AreSame(other, additional[0].currentController);
+            Assert.IsTrue(model.StartDebugAnimation("preview", true));
+            Assert.IsTrue(model.DebugAnimationActive);
+            Assert.AreSame(preview, main.currentController);
+            Assert.IsTrue(preview.IsLooping);
+            Assert.IsNull(additional[0].currentController);
+            model.StartAdditionalAnimation("other", Playback.Forwards, StartingPoint.FromBeginning, BlendMode.Normal);
+            model.UpdateAnimationConditionState();
+            Assert.IsNull(additional[0].currentController);
+            main.Update(Seconds(0.1));
+            Assert.AreEqual(1_000_000L, preview.ElapsedTime);
+            Assert.IsTrue(model.StartDebugAnimation("preview", false));
+            Assert.AreEqual(0L, preview.ElapsedTime, "playing again starts at the clip's beginning");
+            Assert.IsFalse(preview.IsLooping);
+            Assert.IsFalse(renderable.HideHandAttachments);
+            model.StopDebugAnimation();
+            Assert.IsTrue(renderable.HideHandAttachments);
+            Assert.IsFalse(model.DebugAnimationActive);
+            Assert.IsNull(main.currentController);
+            model.StartAdditionalAnimation("other", Playback.Forwards, StartingPoint.FromBeginning, BlendMode.Normal);
+            Assert.AreSame(other, additional[0].currentController);
+        }
+        finally
+        {
+            The.Client = previousClient;
+        }
+    }
+
     // The fixed simulation countdown and interruption both clear the wait's parallel requests.
     [TestMethod]
     public void TakeoffWaitClearsIntentAfterThreeSecondsOrInterruption()
