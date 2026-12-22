@@ -635,6 +635,8 @@ namespace UWGame.SimSide.Entities.Containers.Components
                     {
                         if (slot.PassengerOrCargoSlotType.PassengerSlotType.Comfort > bestComfort)
                         {
+                            // BASE: retain the most comfortable available passenger seat.
+                            bestComfort = slot.PassengerOrCargoSlotType.PassengerSlotType.Comfort;
                             bestSlot = slot;
                         }
                     }
