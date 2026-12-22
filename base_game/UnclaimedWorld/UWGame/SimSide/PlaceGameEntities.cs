@@ -3784,9 +3784,13 @@ public class PlaceGameEntities
         AddFinishedStructure("structure:sensor", new Point(5, 18), expedition);
         AddFinishedStructure("structure:sensor", new Point(5, 28), expedition);
         AddFinishedStructure("structure:sensor", new Point(5, 38), expedition);
-		AddColonyVehicle(new Entity(GameData.Instance.AllEntityTypes["entity:skimmer"]), new Point(5, 8));
+        Entity skimmer = new(GameData.Instance.AllEntityTypes["entity:skimmer"]);
+        AddColonyVehicle(skimmer, new Point(5, 8));
+        // NEW: face the skimmer down the map toward the passenger destinations.
+        skimmer.SetRotationAndDir(MathHelper.PiOver2);
 
-		var owner = expedition.OwnedEntities.ID;
+
+        var owner = expedition.OwnedEntities.ID;
 		Point destination = new Point(5, The.Map.mapTileHeight / 3);
 		// NEW: give the pilot a head start before the passenger's scouting job.
 		QueueDebugScenarioCommand(0, new Scout
