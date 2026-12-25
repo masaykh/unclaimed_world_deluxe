@@ -151,18 +151,51 @@ namespace UWGame.SimSide.AI.Goals
                 return true;
             }
 
+            if (TryAcceptPassenger(Aircraft, message, null))
+            {
+                AddSubgoal(new GoalWaitForPassenger(entity, PassengerWaitSeconds, message.Sender));
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// NEW (issue #49): a ride request while the pilot is still walking to the aircraft and this
+        /// goal is queued. Activate adds the wait for whoever is accepted here.
+        /// </summary>
+        public void HandlePickMeUpBeforeBoarding(Entity acquiredAircraft, Message message)
+        {
+            PassengerOrCargoSlot driversSlot = acquiredAircraft.Vehicle?.GetFreeDriversSlot();
+            RegionMap footMap = GoalEvaluator.GetRegionMapAndStanceForEvaluator(entity, null, out _);
+            if (!plannedDestination.HasValue || driversSlot == null || footMap == null)
+            {
+                return;
+            }
+            driversSlot.GetEntryPoints(out Vector3 entry, out _);
+            float distance = 0f;
+            if (footMap.GetDistance(entity, MapManager.WorldPosToSubtile(entity.AccessPoint.Value), MapManager.WorldPosToSubtile(entry),
+                ref distance, false, null, false) == RegionMap.Result.OK)
+            {
+                TryAcceptPassenger(acquiredAircraft, message,
+                    GoalEvaluator.GetEvaluatorTimeCostOfDistance(entity, distance) + PilotBoardingSeconds);
+            }
+        }
+
+        /// <param name="pilotSeconds">until the pilot is seated; null when he already is.</param>
+        private bool TryAcceptPassenger(Entity aircraft, Message message, double? pilotSeconds)
+        {
+            VehicleContainer vehicleComponent = aircraft.Vehicle;
             FromTo request = (FromTo)message.OtherInfo;
             if (vehicleComponent.Passengers.Count + vehicleComponent.WaitingForPassengers
-                >= ((VehicleContainerType)Aircraft.EntityType.ContainerType).MaxPassengers)
+                >= ((VehicleContainerType)aircraft.EntityType.ContainerType).MaxPassengers)
             {
-                return true;
+                return false;
             }
 
             foreach (Passenger scheduledPassenger in vehicleComponent.PassengerItinerary)
             {
                 if (scheduledPassenger != null && scheduledPassenger.Entity == message.Sender)
                 {
-                    return true;
+                    return false;
                 }
             }
 
@@ -170,11 +203,11 @@ namespace UWGame.SimSide.AI.Goals
             PassengerOrCargoSlot seat = vehicleComponent.GetPlaceForNewPassenger();
             if (seat == null)
             {
-                return true;
+                return false;
             }
             seat.GetEntryPoints(out Vector3 entry, out _);
-            vehicleComponent.GetRendezvousPoint(Aircraft.PlaySiteLocation, request.From, out Vector3 rendezvous);
-            Vector3 landing = StoppingSpot.TryGetReserved(entity, Aircraft, out Vector3 reserved)
+            vehicleComponent.GetRendezvousPoint(aircraft.PlaySiteLocation, request.From, out Vector3 rendezvous);
+            Vector3 landing = StoppingSpot.TryGetReserved(entity, aircraft, out Vector3 reserved)
                 ? reserved : MapManager.TileToWorldPos(plannedDestination.Value);
             Entity passenger = message.Sender;
             RegionMap footMap = GoalEvaluator.GetRegionMapAndStanceForEvaluator(passenger, null, out var stance);
@@ -186,27 +219,32 @@ namespace UWGame.SimSide.AI.Goals
                 || !GoalEvaluator.WorkSiteIsSafe(passenger, request.To, stance)
                 || !IsAircraftRideWorthwhile(footMap, passenger, request.From, rendezvous, entry, landing, request.To,
                     GoalEvaluator.GetEvaluatorTimeCostOfDistance(passenger, 1f),
-                    EvaluateHaulingJobs.EstimateAirTime(Aircraft, landing, Aircraft.PlaySiteLocation)
-                        + GameData.Instance.AIConstants.EvaluatorTimePenaltyForUsingVehicles))
+                    EvaluateHaulingJobs.EstimateAirTime(aircraft, landing, aircraft.PlaySiteLocation)
+                        + GameData.Instance.AIConstants.EvaluatorTimePenaltyForUsingVehicles, pilotSeconds))
             {
-                return true;
+                return false;
             }
 
             vehicleComponent.PassengerItinerary.Add(new Passenger(null, 0, request.To, passenger));
             vehicleComponent.WaitingForPassengers++;
 
             // BASE: send the vehicle position before the wait can activate; GoalFollowPath computes the offset.
-            passenger.SendMessage(new Message(entity, Message.MessageTypes.GoToRendezvousPoint, Aircraft.PlaySiteLocation));
-            AddSubgoal(new GoalWaitForPassenger(entity, 12, passenger));
+            passenger.SendMessage(new Message(entity, Message.MessageTypes.GoToRendezvousPoint, aircraft.PlaySiteLocation));
             return true;
         }
 
         // NEW: the passenger must save more time than the pilot's estimated pickup delay.
         private const double PassengerPickupDelaySeconds = 5d;
 
+        // The longest the seated pilot waits for each passenger.
+        private const double PassengerWaitSeconds = 12d;
+
+        // The canopy wait in GoalEnterVehicleAsDriver.
+        private const double PilotBoardingSeconds = 3d;
+
         private static bool IsAircraftRideWorthwhile(RegionMap footMap, Entity passenger, Vector3 start,
             Vector3 rendezvous, Vector3 entry, Vector3 landing, Vector3 destination,
-            double walkingSecondsPerPixel, double flightSeconds)
+            double walkingSecondsPerPixel, double flightSeconds, double? pilotSeconds)
         {
             float direct = 0f, toRendezvous = 0f, toEntry = 0f, onward = 0f;
             if (footMap.GetDistance(passenger, MapManager.WorldPosToSubtile(start), MapManager.WorldPosToSubtile(destination), ref direct, false, null, false) != RegionMap.Result.OK
@@ -217,8 +255,18 @@ namespace UWGame.SimSide.AI.Goals
                 // A not-yet-ready map is retried on the next driven-vehicle trigger.
                 return false;
             }
-            double walkingViaRide = toRendezvous + toEntry + onward;
-            return walkingViaRide * walkingSecondsPerPixel + flightSeconds + PassengerPickupDelaySeconds
+            double secondsToBoard = (toRendezvous + toEntry) * walkingSecondsPerPixel;
+            if (pilotSeconds.HasValue)
+            {
+                // NEW (issue #49): both are still walking. The pilot leaves without a rider who is too
+                // far behind him, and a rider who is there first waits for the pilot.
+                if (secondsToBoard > pilotSeconds.Value + PassengerWaitSeconds)
+                {
+                    return false;
+                }
+                secondsToBoard = Math.Max(secondsToBoard, pilotSeconds.Value);
+            }
+            return secondsToBoard + onward * walkingSecondsPerPixel + flightSeconds + PassengerPickupDelaySeconds
                 < direct * walkingSecondsPerPixel;
         }
 
@@ -299,7 +347,7 @@ namespace UWGame.SimSide.AI.Goals
 
                 if (passenger != null && passenger.Entity != null && !vehicleComponent.Passengers.Contains(passenger.Entity))
                 {
-                    AddSubgoal(new GoalWaitForPassenger(entity, 12, passenger.Entity));
+                    AddSubgoal(new GoalWaitForPassenger(entity, PassengerWaitSeconds, passenger.Entity));
                     passengersToWaitFor--;
                 }
             }

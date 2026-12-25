@@ -329,6 +329,17 @@ namespace UWGame.SimSide.Entities.Containers.Components
             }
         }
 
+        /// <summary>
+        /// NEW (issue #49): forget the aircraft riders who never boarded, when the pilot is done with
+        /// the aircraft or gave it up. A leftover entry also kept that rider off its later flights.
+        /// </summary>
+        public void CancelPendingPickups()
+        {
+            PassengerItinerary.RemoveAll(passenger => !passenger.RendezvousWaypointNumber.HasValue
+                && !Passengers.Contains(passenger.Entity));
+            WaitingForPassengers = 0;
+        }
+
         private void RecalculateCargoCapacity()
         {
             CargoCapacityTakenUpByPassengers = 0f;
@@ -1461,7 +1472,8 @@ namespace UWGame.SimSide.Entities.Containers.Components
             Pitch = sn.DoFloat(Pitch);
             Roll = sn.DoFloat(Roll);
             Slots = sn.DoList(Slots);
-            sn.DoInt32(WaitingForPassengers);
+            // BASE: restored as well as written; a loaded pilot took off without the riders he had accepted.
+            WaitingForPassengers = sn.DoInt32(WaitingForPassengers);
 
             this.storage = (ItemStorage)sn.DoISnapshot(storage);
             this.replenishItems = (ReplenishItems)sn.DoISnapshot(replenishItems);
