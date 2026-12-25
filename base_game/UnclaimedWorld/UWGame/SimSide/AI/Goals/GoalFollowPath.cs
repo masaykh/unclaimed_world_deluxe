@@ -820,7 +820,7 @@ namespace UWGame.SimSide.AI.Goals
                             {
                                 //Hitch A Ride:
                                 Entity vehicle;
-                                if (!message.Sender.GetDrivenVehicle(out vehicle))
+                                if (!message.Sender.GetDrivenOrAcquiredVehicle(out vehicle)) // NEW (issue #49): or on his way to it
                                 {
                                     // his vehicle got blown up...                                   
                                     return true;
@@ -891,7 +891,7 @@ namespace UWGame.SimSide.AI.Goals
                         {
 
                             Entity vehicleEntity;
-                            if (!message.Sender.GetDrivenVehicle(out vehicleEntity))
+                            if (!message.Sender.GetDrivenOrAcquiredVehicle(out vehicleEntity)) // NEW (issue #49): or on his way to it
                             {
                                 // his vehicle got blown up...
                                 return true;

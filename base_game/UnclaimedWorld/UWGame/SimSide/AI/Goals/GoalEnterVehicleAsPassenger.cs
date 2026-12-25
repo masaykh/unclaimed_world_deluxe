@@ -99,8 +99,36 @@ namespace UWGame.SimSide.AI.Goals
         }
 
 
+        /// <summary>
+        /// NEW (issue #49): whether the pilot who accepted this rider is still on his way to the aircraft.
+        /// </summary>
+        private bool IsPilotOnHisWay()
+        {
+            Entity pilot = Entity.FindByID(entityIntelligence.Allegiance.SharedKnowledge.GetInUseBy(vehicle.EntityID));
+            return pilot != null
+                && pilot.GetDrivenOrAcquiredVehicle(out Entity acquired) && acquired == vehicle
+                && vehicleComponent.PassengerItinerary.Exists(passenger => passenger.Entity == entity);
+        }
+
         protected override void Activate()
         {
+            // NEW (issue #49): a pickup can be agreed before the pilot is in. Wait beside the aircraft
+            // until he is, rather than board one he may yet give up; if he does, walk instead.
+            if (vehicleComponent.DrivenBy == null)
+            {
+                if (IsPilotOnHisWay())
+                {
+                    parentGoal.AddSubgoal(new GoalWaitForRide(entity, 1));
+                    parentGoal.AddSubgoal(new GoalEnterVehicleAsPassenger(entity, vehicle, parentGoal, previousDistanceToVehicle, ownersOfVehicles));
+                    Status = Status.Completed;
+                }
+                else
+                {
+                    Status = Status.Failed;
+                }
+                return;
+            }
+
             float distanceToVehicle = Common.DistanceOctile(entity.PlaySiteLocation, vehicle.Location.Value);
             //float rotationOfVehicle = vehicle.Locomotor.Rotation;
 
