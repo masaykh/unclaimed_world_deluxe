@@ -71,7 +71,7 @@ public sealed class AircraftSlidingTests
         GameData.Instance.AllParticleSystems.TryGetValue("rotorWashDust", out oldRotorDustType);
         The.Sim = (Sim)RuntimeHelpers.GetUninitializedObject(typeof(Sim));
         typeof(Sim).GetField("gameplayRandomGenerator", AnyInstance)!.SetValue(The.Sim, new RandomGenerator(1, RandomGenerator.GeneratorType.Sim));
-        var controller = (Controller)RuntimeHelpers.GetUninitializedObject(typeof(Controller));
+        var controller = TestObjects.BlankController();
         typeof(Controller).GetField("recorder", AnyInstance)!.SetValue(controller, new Recorder(controller));
         typeof(Controller).GetField("replayer", AnyInstance)!.SetValue(controller, new Replayer(null!, controller, null!));
         typeof(GameScreen).GetProperty("Controller")!.SetValue(The.Sim, controller);
@@ -173,7 +173,7 @@ public sealed class AircraftSlidingTests
 
         locomotor.BallisticLocomotor.Drop(new Vector3(20f, 0f, -20f), 0);
         locomotor.UpdatePlaySite(Step(0.1));
-        // NEW: a weak impact (intensity ~0.08) still emits ceil(1 + 4 * 0.08) = 2 particles.
+        // NEW: a weak impact (intensity ~0.04) still emits ceil(1 + 4 * 0.04) = 2 particles.
         Assert.AreEqual(18, dustSystem.FreeParticleCount);
         Assert.AreEqual(Locomotor.Mode.Sliding, locomotor.CurrentMoveMode);
         var impact = tile.RenderablesOnTile.Single();
@@ -181,7 +181,7 @@ public sealed class AircraftSlidingTests
         var impactEmitter = impact.ParticleEmitters.Single();
         var impactParticles = (List<Particle>)typeof(ParticleEmitter).GetField("activeParticles", AnyInstance)!.GetValue(impactEmitter)!;
         Assert.AreEqual(aircraft.PlaySiteLocation.ToVector2(), impactParticles[0].Position);
-        Assert.AreEqual(4f * (20f * 20f / (120f * 120f)) * 0.75f, impactEmitter.Intensity, 0.0001f);
+        Assert.AreEqual(2f * (20f * 20f / (120f * 120f)) * 0.75f, impactEmitter.Intensity, 0.0001f);
 
         SuddenStopAfter(100f);
         locomotor.UpdatePlaySite(Step(0.01));
@@ -269,10 +269,10 @@ public sealed class AircraftSlidingTests
     [TestMethod]
     public void DustIntensityDependsOnImpactEnergySlideWorkAndDryness()
     {
-        Assert.AreEqual(1f, AircraftCrash.ImpactDustIntensity(60f, 1f), 0.0001f);
-        Assert.AreEqual(4f, AircraftCrash.ImpactDustIntensity(120f, 1f), 0.0001f);
-        Assert.AreEqual(4f, AircraftCrash.ImpactDustIntensity(240f, 1f), 0.0001f);
-        Assert.AreEqual(0.5f, AircraftCrash.ImpactDustIntensity(60f, 0.5f), 0.0001f);
+        Assert.AreEqual(0.5f, AircraftCrash.ImpactDustIntensity(60f, 1f), 0.0001f);
+        Assert.AreEqual(2f, AircraftCrash.ImpactDustIntensity(120f, 1f), 0.0001f);
+        Assert.AreEqual(2f, AircraftCrash.ImpactDustIntensity(240f, 1f), 0.0001f);
+        Assert.AreEqual(0.25f, AircraftCrash.ImpactDustIntensity(60f, 0.5f), 0.0001f);
         Assert.AreEqual(0f, AircraftCrash.ImpactDustIntensity(60f, 0f));
         Assert.AreEqual(0f, AircraftCrash.ImpactDustIntensity(0f, 1f));
         Assert.AreEqual(0.5f, AircraftCrash.SlidingDustIntensity(60f, 0.5f, 1f), 0.0001f);

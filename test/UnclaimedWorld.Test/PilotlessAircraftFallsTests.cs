@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using Microsoft.Xna.Framework;
 using UWGame;
+using UWGame.Control.Replays;
 using UWGame.SimSide;
 using UWGame.SimSide.AI.Goals;
 using UWGame.SimSide.AllGameData;
@@ -27,6 +28,7 @@ public sealed class PilotlessAircraftFallsTests
 {
     private const BindingFlags AnyInstance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
     private Constants? oldConstants;
+    private Sim? oldSim;
 
     private Entity skimmer = null!;
     private Entity pilot = null!;
@@ -55,6 +57,14 @@ public sealed class PilotlessAircraftFallsTests
     {
         oldConstants = GameData.Instance.Constants;
         GameData.Instance.Constants = new Constants();
+        // BallisticLocomotor.Drop picks the tumble from the gameplay random stream.
+        oldSim = The.Sim;
+        The.Sim = (Sim)RuntimeHelpers.GetUninitializedObject(typeof(Sim));
+        typeof(Sim).GetField("gameplayRandomGenerator", AnyInstance)!.SetValue(The.Sim, new RandomGenerator(1, RandomGenerator.GeneratorType.Sim));
+        var controller = TestObjects.BlankController();
+        typeof(UWGame.Control.Controller).GetField("recorder", AnyInstance)!.SetValue(controller, new Recorder(controller));
+        typeof(UWGame.Control.Controller).GetField("replayer", AnyInstance)!.SetValue(controller, new Replayer(null!, controller, null!));
+        typeof(UWGame.Control.GameScreen).GetProperty("Controller")!.SetValue(The.Sim, controller);
         Entity.CreateLookupCollection();
         skimmer = NewEntity(9601);
         locomotorType = new LocomotorType
@@ -90,6 +100,7 @@ public sealed class PilotlessAircraftFallsTests
         skimmer.RemoveIDEntry();
         pilot.RemoveIDEntry();
         GameData.Instance.Constants = oldConstants!;
+        The.Sim = oldSim!;
     }
 
     [TestMethod]
