@@ -15,14 +15,18 @@ namespace UnclaimedWorld.Test;
 [DoNotParallelize]
 public sealed class DebugScenarioCommandsTests
 {
+    private static CreateStockpile NewStockpile() =>
+        (CreateStockpile)typeof(PlaceGameEntities).GetMethod("CreateStockpile", BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, new object[] { (EntityGroupID)42, new Point(5, 85) })!;
+
     [TestMethod]
-    public void VehicleCommandsQueueTheStockpileAtStartAndKillTheColonistAtTenSeconds()
+    public void CommandsQueuedByAScenarioComeOutAtTheirTimes()
     {
         Sim previous = The.Sim;
         var scenarios = (Dictionary<PlaceGameEntities.DebugScenarios, Tuple<StartDebugScenarioParams, PlaceGameEntities.LoadDebugScenario>>)
             typeof(PlaceGameEntities).GetField("loadScenarioFunctions", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
         var original = scenarios[PlaceGameEntities.DebugScenarios.VehicleTest];
-        var setup = typeof(PlaceGameEntities).GetMethod("QueueVehicleTestCommands", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var queueCommand = typeof(PlaceGameEntities).GetMethod("QueueDebugScenarioCommand", BindingFlags.NonPublic | BindingFlags.Static)!;
         try
         {
             The.Sim = new Sim
@@ -34,7 +38,11 @@ public sealed class DebugScenarioCommandsTests
                 }
             };
             scenarios[PlaceGameEntities.DebugScenarios.VehicleTest] = Tuple.Create(original.Item1,
-                new PlaceGameEntities.LoadDebugScenario(() => setup.Invoke(null, new object[] { (EntityGroupID)42, (EntityID)12345, 256 })));
+                new PlaceGameEntities.LoadDebugScenario(() =>
+                {
+                    queueCommand.Invoke(null, new object[] { 0d, NewStockpile() });
+                    queueCommand.Invoke(null, new object[] { 10d, new Kill((EntityID)12345) });
+                }));
             PlaceGameEntities.BeginRun(PlaceGameEntities.DebugScenarios.VehicleTest);
             var queue = (DebugScenarioCommandQueue)typeof(Sim).GetField("DebugScenarioCommands", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(The.Sim)!;
 
@@ -53,10 +61,9 @@ public sealed class DebugScenarioCommandsTests
     }
 
     [TestMethod]
-    public void VehicleStockpileCommandCoversThreeByThreeTilesAtOneThirdOfMapHeight()
+    public void StockpileCommandCoversThreeByThreeTiles()
     {
-        var factory = typeof(PlaceGameEntities).GetMethod("CreateVehicleTestStockpile", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var command = (CreateStockpile)factory.Invoke(null, new object[] { (EntityGroupID)42, 256 })!;
+        var command = NewStockpile();
 
         Assert.AreEqual(42L, command.EntityGroupID);
         Assert.AreEqual(Stockpile.TypesOfStockpiles.Normal, command.TypeOfStockpile);
@@ -74,8 +81,7 @@ public sealed class DebugScenarioCommandsTests
     [TestMethod]
     public void KillAndStockpileCommandsRoundTripThroughReplayXml()
     {
-        var factory = typeof(PlaceGameEntities).GetMethod("CreateVehicleTestStockpile", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var stockpile = (CreateStockpile)factory.Invoke(null, new object[] { (EntityGroupID)42, 256 })!;
+        var stockpile = NewStockpile();
         stockpile.frameCalled = 1;
         var kill = new Kill((EntityID)12345) { frameCalled = 20 };
         var serializer = new XmlSerializer(typeof(List<Command>));

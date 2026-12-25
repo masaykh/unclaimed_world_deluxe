@@ -48,7 +48,7 @@ public sealed class DebugScenarioCommandDispatchTests
         var previousLoadScreen = The.LoadScreen;
         var scenarios = Scenarios();
         var originalScenario = scenarios[PlaceGameEntities.DebugScenarios.EmptyMap];
-        var controller = (Controller)RuntimeHelpers.GetUninitializedObject(typeof(Controller));
+        var controller = TestObjects.BlankController();
         GC.SuppressFinalize(controller);
         var replayer = new Replayer(null!, controller, null!);
         typeof(Controller).GetField("replayer", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(controller, replayer);
