@@ -26,7 +26,8 @@ public sealed class DebugScenarioCommandsTests
         var scenarios = (Dictionary<PlaceGameEntities.DebugScenarios, Tuple<StartDebugScenarioParams, PlaceGameEntities.LoadDebugScenario>>)
             typeof(PlaceGameEntities).GetField("loadScenarioFunctions", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
         var original = scenarios[PlaceGameEntities.DebugScenarios.VehicleTest];
-        var queueCommand = typeof(PlaceGameEntities).GetMethod("QueueDebugScenarioCommand", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var queueCommand = typeof(PlaceGameEntities).GetMethod("QueueDebugScenarioCommand", BindingFlags.NonPublic | BindingFlags.Static,
+            null, new[] { typeof(double), typeof(Command) }, null)!;
         try
         {
             The.Sim = new Sim

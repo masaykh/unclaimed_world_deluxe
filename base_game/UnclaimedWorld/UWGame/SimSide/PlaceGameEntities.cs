@@ -19,8 +19,12 @@ using UWGame.SimSide.Expeditions;
 using UWGame.SimSide.InGameEvents;
 using UWGame.SimSide.Maps;
 using UWGame.SimSide.Maps.MapEditor;
+using UWGame.SimSide.Overland;
+using UWGame.SimSide.Overland.Locations;
+using UWGame.SimSide.Overland.Missions.Templates;
 using UWGame.SimSide.Processes;
 using UWGame.SimSide.Scenarios;
+using UWGame.SimSide.Snapshots;
 using UWGame.SimSide.Trees;
 
 namespace UWGame.SimSide;
@@ -132,7 +136,9 @@ public class PlaceGameEntities
 		// NEW: exercise aircraft passenger pickup during a shared trip.
 		AircraftPassengerTest,
 		// NEW: exercise aircraft cargo hauling to a distant stockpile.
-		AircraftHaulingTest
+		AircraftHaulingTest,
+		// NEW: exercise an overland cargo arrival at a helipad.
+		TradeArrivalTest
 	}
 
 	private static Dictionary<DebugScenarios, Tuple<StartDebugScenarioParams, LoadDebugScenario>> loadScenarioFunctions;
@@ -167,6 +173,7 @@ public class PlaceGameEntities
 		AddScenario(DebugScenarios.AircraftCrashTest, "9 Milestone Build" /*"d Mezzomap MLo"*/, AircraftCrashTest);
 		AddScenario(DebugScenarios.AircraftPassengerTest, "9 Milestone Build", AircraftPassengerTest);
 		AddScenario(DebugScenarios.AircraftHaulingTest, "9 Milestone Build", AircraftHaulingTest);
+		AddScenario(DebugScenarios.TradeArrivalTest, "9 Milestone Build", TradeArrivalTest);
 		AddScenario(DebugScenarios.VehicleTest, "9 Milestone Build" /*"d Mezzomap MLo"*/, AircraftTest);
 		AddScenario(DebugScenarios.MultipleVehicleTest, "9 Milestone Build", MultipleVehicleTest);
 		AddScenario(DebugScenarios.EmptyMap, "d Mezzomap MLo", EmptyMap);
@@ -296,6 +303,16 @@ public class PlaceGameEntities
 	/// </summary>
 	private static void QueueDebugScenarioCommand(double seconds, Command command)
 	{
+		if (command == null)
+		{
+			throw new ArgumentNullException(nameof(command));
+		}
+		QueueDebugScenarioCommand(seconds, () => command);
+	}
+
+	// NEW: construct dependent commands after earlier queued commands have executed.
+	private static void QueueDebugScenarioCommand(double seconds, Func<Command> createCommand)
+	{
 		if (debugScenarioBeingInitialized == null || debugScenarioBeingInitialized != The.Sim || debugScenarioBeingInitialized.startGameMode != Sim.StartGameMode.DebugNewGame)
 		{
 			throw new InvalidOperationException("Commands can only be queued while setting up a debug scenario.");
@@ -304,7 +321,7 @@ public class PlaceGameEntities
 		{
 			throw new ArgumentOutOfRangeException(nameof(seconds));
 		}
-		debugScenarioBeingInitialized.DebugScenarioCommands.Enqueue(TimeSpan.FromSeconds(seconds), command);
+		debugScenarioBeingInitialized.DebugScenarioCommands.Enqueue(TimeSpan.FromSeconds(seconds), createCommand);
 	}
 
 	private static void AddScenario(DebugScenarios key, string map, LoadDebugScenario placeMethod)
@@ -3857,7 +3874,83 @@ public class PlaceGameEntities
         AddColonyVehicle(new Entity(GameData.Instance.AllEntityTypes["entity:skimmer"]), new Point(14, 6));
     }
 
-    public static void WeaponsTest()
+	// NEW: start with goods already aboard; the ordinary mission transfers and unloads them.
+	// Overland arrivals appear at the terminal directly, without an inbound flight animation.
+	public static void TradeArrivalTest()
+	{
+		The.MapUI.ZoomToMapPosition(9, 9);
+		Allegiance allegiance = The.Sim.PlaySite.PlayerAllegiance;
+		Expedition expedition = new Expedition(allegiance, "Start", "Start", MapManager.TileToWorldPos(new Point(9, 9)));
+		PlacePerson("Ward", "Conlan", Reproduction.Male, new Point(5, 4), Color.White, 52f, noSkills: false, "blue1", expedition);
+		Entity helipad = AddFinishedStructure("structure:helipad", new Point(9, 9), expedition);
+
+		Site origin = new Site("debugTradeOrigin")
+		{
+			Name = "Trade origin",
+			Coords = new GeodeticCoordinate(10.3, 60.0)
+		};
+		Allegiance trader = new Allegiance(AllegianceType.Other, allegiance.RepresentativeEntityType,
+			key: "debugTrader", name: "Trader", site: origin);
+		Expedition traderExpedition = new Expedition(trader, "debugTrader", "Trader", null);
+		EntityType skimmerType = GameData.Instance.AllEntityTypes["entity:skimmer"];
+		Entity skimmer = new Entity(skimmerType);
+		skimmer.Initialize(origin, trader);
+		skimmer.InitializeModelAndOnScreenFunctionality();
+		if (!skimmer.PlaceEntityOnOtherSite(origin, null, null, new Entity.SetOwnerInfo(traderExpedition), null))
+		{
+			throw new InvalidOperationException("Could not place the trade skimmer at its origin.");
+		}
+		foreach (string itemType in new[] { "item:firewood", "item:structurePanels" })
+		{
+			Entity goods = new Entity(GameData.Instance.AllEntityTypes[itemType]);
+			goods.Initialize(origin);
+			goods.InitializeModelAndOnScreenFunctionality();
+			if (!goods.PlaceEntityOnOtherSite(origin, skimmer, null, new Entity.SetOwnerInfo(expedition), null))
+			{
+				throw new InvalidOperationException("Could not load " + itemType + " into the trade skimmer.");
+			}
+		}
+
+		MissionTemplate template = CreateTradeArrivalTemplate(allegiance.ID, ((ILookUp<IOwner, OwnerID>)expedition).ID,
+			((ILookUp<IOwner, OwnerID>)traderExpedition).ID, skimmerType.KeyName,
+			new TravelLocation(trader, (long)traderExpedition.ID, null),
+			new TravelLocation(allegiance, (long)expedition.ID, (long)helipad.ID));
+		template.StartMissionStopTemplate.TravelAction.SetRoute(null, useAirRoute: true);
+		template.StartMissionStopTemplate.TravelAction.ToMissionStop.TravelAction.SetRoute(null, useAirRoute: true);
+		QueueDebugScenarioCommand(0, new CreateMissionTemplate(template));
+		QueueDebugScenarioCommand(0, () => new CreateMission(template.ID, traderExpedition.OwnedEntities.ID,
+			new Dictionary<EntityType, List<Entity>> { { skimmerType, new List<Entity> { skimmer } } }));
+	}
+
+	// NEW: mirror the mission panel's destination and locked return stop for this debug run.
+	private static MissionTemplate CreateTradeArrivalTemplate(AllegianceID allegiance, OwnerID owner, OwnerID transportOwner,
+		string vehicleType, TravelLocation origin, TravelLocation destination)
+	{
+		MissionTemplate template = new MissionTemplate(allegiance, owner, createID: false)
+		{
+			TransportationType = new TransportationTemplate
+			{
+				HiredFromOwner = (long)transportOwner,
+				Vehicles = new List<Pair<string, int>> { new Pair<string, int>(vehicleType, 1) }
+			},
+			StartMissionStopTemplate = new MissionStopTemplate(createID: false) { TravelLocation = origin }
+		};
+		MissionStopTemplate destinationStop = new MissionStopTemplate(createID: false) { TravelLocation = destination };
+		destinationStop.Actions.Enqueue(new UnloadActionTemplate(destinationStop, allowDeleting: false));
+		destinationStop.Actions.Enqueue(new DisembarkActionTemplate(destinationStop, allowDeleting: false));
+		template.AddMissionLocation(destinationStop);
+		MissionStopTemplate returnStop = new MissionStopTemplate(createID: false)
+		{
+			TravelLocation = new TravelLocation(origin),
+			IsLocked = true
+		};
+		returnStop.Actions.Enqueue(new UnloadActionTemplate(returnStop, allowDeleting: false));
+		returnStop.Actions.Enqueue(new DisembarkActionTemplate(returnStop, allowDeleting: false));
+		template.AddMissionLocation(returnStop);
+		return template;
+	}
+
+	public static void WeaponsTest()
 	{
 		The.MapUI.ZoomToMapPosition(5, 2);
 		Expedition expedition = new Expedition(The.Sim.PlaySite.PlayerAllegiance, "Start", "Start", MapManager.TileToWorldPos(new Point(5, 5)));

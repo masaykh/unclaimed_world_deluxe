@@ -26,7 +26,8 @@ public sealed class DebugScenarioCommandDispatchTests
         }
     }
 
-    private static readonly MethodInfo QueueDebugScenarioCommand = typeof(PlaceGameEntities).GetMethod("QueueDebugScenarioCommand", BindingFlags.Static | BindingFlags.NonPublic)!;
+    private static readonly MethodInfo QueueDebugScenarioCommand = typeof(PlaceGameEntities).GetMethod("QueueDebugScenarioCommand",
+        BindingFlags.Static | BindingFlags.NonPublic, null, new[] { typeof(double), typeof(Command) }, null)!;
 
     private static Sim DebugSim() => new Sim
     {

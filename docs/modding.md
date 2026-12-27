@@ -360,6 +360,13 @@ For a mod: code called from `Sim` (entities, goals, systems) runs once per step,
 drawn frame, and sees the frame's time. A constant you add per update is now per 1/60 s — but
 multiply by the elapsed time anyway, so it also holds with the setting `OFF`.
 
+### Trade arrival debug scenario
+
+`TradeArrivalTest` starts a trader-owned skimmer carrying preloaded colony-owned goods on an
+outbound and return overland mission to the colony's helipad. The existing arrival behavior places
+it at the terminal directly and unloads the goods; departure also transfers it off-site directly.
+The scenario does not perform a purchase, and the trader has no configured hire price.
+
 ### Scheduling commands in debug scenarios
 
 A registered debug scenario's setup method in `PlaceGameEntities` can schedule an existing command,
@@ -378,6 +385,11 @@ frame at or after their time, before that frame advances the simulation; a frame
 simulation steps, so execution is not necessarily at the exact step or second. Equal-time commands
 run in the order queued. A paused simulation's clock does not advance, so a later command cannot
 resume it by itself.
+
+A command may also be supplied as a factory, evaluated when it is dispatched. This lets a later
+command use an ID assigned by an earlier one; `TradeArrivalTest` queues `CreateMissionTemplate`
+first and constructs `CreateMission` after the template has received its ID. Mission command
+recordings retain their travel locations, route distance and bearing for replay.
 
 Commands use `Controller.StoreAndExecuteCommand` and are recorded when recording is enabled.
 Command and hybrid replays execute their recorded commands instead of the scenario queue; interface
