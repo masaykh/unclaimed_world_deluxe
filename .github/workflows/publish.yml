@@ -187,6 +187,29 @@ jobs:
           sys.exit(bad)
           PY
 
+  # The unit tests. On Windows because the test project targets net8.0-windows.
+  #
+  # Go by the exit code, never by "Passed!" in the output: when the test host crashes partway,
+  # the summary counts only the tests that got to run and can still say "Passed!".
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/Directory.Packages.props', '**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Unit tests
+        run: dotnet test test/UnclaimedWorld.Test/UnclaimedWorld.Test.csproj
+
   cross-publish:
     needs: build
     runs-on: ubuntu-latest

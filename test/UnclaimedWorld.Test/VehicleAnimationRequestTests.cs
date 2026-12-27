@@ -59,7 +59,7 @@ public sealed class VehicleAnimationRequestTests
         oldSim = The.Sim;
         The.Sim = (Sim)RuntimeHelpers.GetUninitializedObject(typeof(Sim));
         typeof(Sim).GetField("gameplayRandomGenerator", AnyInstance)!.SetValue(The.Sim, new RandomGenerator(1, RandomGenerator.GeneratorType.Sim));
-        var controller = (Controller)RuntimeHelpers.GetUninitializedObject(typeof(Controller));
+        var controller = TestObjects.BlankController();
         typeof(Controller).GetField("recorder", AnyInstance)!.SetValue(controller, new Recorder(controller));
         typeof(Controller).GetField("replayer", AnyInstance)!.SetValue(controller, new Replayer(null!, controller, null!));
         typeof(GameScreen).GetProperty("Controller")!.SetValue(The.Sim, controller);

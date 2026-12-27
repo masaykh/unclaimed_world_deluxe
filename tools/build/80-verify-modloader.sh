@@ -1261,11 +1261,11 @@ fi
 # DebugMonitorTests: the debug monitor's page and snapshot over a real localhost request, the answer
 # with no game running, and its field reader - cycles, collections, budget (tripleacoder, dev chat, 2026-10-28).
 say "==> 44. interface: the hover lets go; SELECT MODS' switch and MOD OPTIONS"
-out=$( "$DOTNET" test test/UnclaimedWorld.Test/UnclaimedWorld.Test.csproj -nologo 2>&1 ) || true
-if echo "$out" | grep -q "^Passed!"; then
+# The exit code decides: a run whose test host crashed partway can still print "Passed!".
+if out=$( "$DOTNET" test test/UnclaimedWorld.Test/UnclaimedWorld.Test.csproj -nologo 2>&1 ); then
   pass "$(echo "$out" | sed -n 's/^Passed! *- *//p' | cut -d, -f2 | tr -d ' ') in test/UnclaimedWorld.Test"
 else
-  echo "$out" | grep -E "Failed |Error Message|error " | head -8 | sed 's/^/      /'
+  echo "$out" | grep -E "Failed |Error Message|error |aborted" | head -8 | sed 's/^/      /'
   fail "the interface tests failed"
 fi
 

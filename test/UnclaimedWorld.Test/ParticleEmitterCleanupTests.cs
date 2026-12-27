@@ -90,6 +90,8 @@ public sealed class ParticleEmitterCleanupTests
         try
         {
             var parent = (Renderable)RuntimeHelpers.GetUninitializedObject(typeof(Renderable));
+            var sounds = typeof(Renderable).GetField("parallelAnimationSounds", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            sounds.SetValue(parent, Activator.CreateInstance(sounds.FieldType)); // Destroy stops them
             var (system, updating) = CreateSystem();
             var firstParticle = new Particle();
             var secondParticle = new Particle();
