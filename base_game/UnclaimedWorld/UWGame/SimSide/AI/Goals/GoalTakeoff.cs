@@ -198,6 +198,15 @@ namespace UWGame.SimSide.AI.Goals
             // BASE: send the vehicle position before the wait can activate; GoalFollowPath computes the offset.
             passenger.SendMessage(new Message(entity, Message.MessageTypes.GoToRendezvousPoint, Aircraft.PlaySiteLocation));
             AddSubgoal(new GoalWaitForPassenger(entity, 12, passenger));
+            // BASE: close the passenger canopy after a pickup accepted during takeoff.
+            AddSubgoal(new GoalWait(entity, new List<AnimConditions>
+            {
+                new AnimConditions
+                {
+                    Action = AnimAction.Containing,
+                    Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Passenger)
+                }
+            }, 3d, animationTargetEntity: Aircraft));
             return true;
         }
 

@@ -177,6 +177,27 @@ public sealed class VehicleContainmentTests
     }
 
     [TestMethod]
+    public void PassengerChoosesMostComfortableAvailableSeat()
+    {
+        var vehicle = NewVehicle();
+        var front = NewSeat();
+        var rear = NewSeat(cargoCapacity: 5);
+        var otherRear = NewSeat(cargoCapacity: 5);
+        front.PassengerOrCargoSlotType.PassengerSlotType.Comfort = 1f;
+        rear.PassengerOrCargoSlotType.PassengerSlotType.Comfort = 0.5f;
+        otherRear.PassengerOrCargoSlotType.PassengerSlotType.Comfort = 0.5f;
+        vehicle.Slots.AddRange(new[] { front, rear, otherRear });
+
+        Assert.AreSame(front, vehicle.GetPlaceForNewPassenger());
+        front.PassengerSlot.TargetedBy = NewEntity(108);
+        Assert.AreSame(rear, vehicle.GetPlaceForNewPassenger());
+        rear.CargoSlot.BulkCarried = 1;
+        Assert.AreSame(otherRear, vehicle.GetPlaceForNewPassenger());
+        otherRear.PassengerSlot.Passenger = NewEntity(109);
+        Assert.IsNull(vehicle.GetPlaceForNewPassenger());
+    }
+
+    [TestMethod]
     public void SeatSnapshotRestoresIdentityOccupantReservationAndCargo()
     {
         Entity.CreateLookupCollection();
