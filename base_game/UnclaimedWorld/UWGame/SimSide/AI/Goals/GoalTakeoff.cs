@@ -192,11 +192,21 @@ namespace UWGame.SimSide.AI.Goals
                 return true;
             }
 
-            vehicleComponent.PassengerItinerary.Add(new Passenger(null, 0, request.To, passenger));
-            vehicleComponent.WaitingForPassengers++;
-
             // BASE: send the vehicle position before the wait can activate; GoalFollowPath computes the offset.
             passenger.SendMessage(new Message(entity, Message.MessageTypes.GoToRendezvousPoint, Aircraft.PlaySiteLocation));
+            QueuePassengerPickup(passenger, request.To);
+            return true;
+        }
+
+        private void QueuePassengerPickup(Entity passenger)
+        {
+            QueuePassengerPickup(passenger, Vector3.Zero);
+        }
+
+        private void QueuePassengerPickup(Entity passenger, Vector3 destination)
+        {
+            vehicleComponent.PassengerItinerary.Add(new Passenger(null, 0, destination, passenger));
+            vehicleComponent.WaitingForPassengers++;
             AddSubgoal(new GoalWaitForPassenger(entity, 12, passenger));
             // BASE: close the passenger canopy after a pickup accepted during takeoff.
             AddSubgoal(new GoalWait(entity, new List<AnimConditions>
@@ -207,7 +217,6 @@ namespace UWGame.SimSide.AI.Goals
                     Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Passenger)
                 }
             }, 3d, animationTargetEntity: Aircraft));
-            return true;
         }
 
         // NEW: the passenger must save more time than the pilot's estimated pickup delay.

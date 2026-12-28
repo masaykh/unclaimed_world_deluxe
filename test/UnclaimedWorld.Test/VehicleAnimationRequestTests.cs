@@ -177,7 +177,9 @@ public sealed class VehicleAnimationRequestTests
         {
             var vehicle = skimmer.Vehicle;
             vehicle.WaitingForPassengers = 1;
-            typeof(GoalTakeoff).GetMethod("QueuePassengerPickup", AnyInstance)!.Invoke(goal, new object[] { passenger });
+            typeof(GoalTakeoff).GetMethods(AnyInstance)
+                .Single(method => method.Name == "QueuePassengerPickup" && method.GetParameters().Length == 1)
+                .Invoke(goal, new object[] { passenger });
             Assert.HasCount(3, goal.Subgoals);
             goal.ProcessSubgoals(Seconds(3));
             Assert.HasCount(0, skimmer.Renderable.ParallelAnimationConditions);
