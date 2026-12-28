@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using System.ComponentModel;
@@ -41,6 +42,15 @@ namespace VehiclePipeline
             set { dirtMap = value; }
         }
 
+
+        // NEW: explicit per-base-texture maps keep unrelated UV layouts independent.
+        [DisplayName("Dirt maps by base texture")]
+        [DefaultValue("")]
+        [Description("Base texture filename,dirt map path pairs separated by |. Unlisted textures have no dirt map.")]
+        public string DirtMaps { get; set; } = "";
+
+        private Dictionary<string, string> dirtMapsByTexture;
+        private HashSet<string> usedDirtMaps;
 
         private string detailsMap = "";
         [DisplayName("Details map")]
@@ -96,6 +106,40 @@ namespace VehiclePipeline
             return model;
         }*/
 
+        // NEW: require explicit, valid associations; a typo must not silently produce a clean vehicle.
+        public override ModelContent Process(NodeContent input, ContentProcessorContext context)
+        {
+            dirtMapsByTexture = new Dictionary<string, string>(StringComparer.Ordinal);
+            usedDirtMaps = new HashSet<string>(StringComparer.Ordinal);
+            if (!string.IsNullOrWhiteSpace(DirtMaps))
+            {
+                if (!string.IsNullOrWhiteSpace(DirtMap))
+                    throw new InvalidContentException("DirtMap and DirtMaps cannot both be set.");
+
+                foreach (string entry in DirtMaps.Split('|'))
+                {
+                    string[] pair = entry.Split(',');
+                    if (pair.Length != 2 || string.IsNullOrWhiteSpace(pair[0]) || string.IsNullOrWhiteSpace(pair[1]))
+                        throw new InvalidContentException("DirtMaps entries must be base texture filename,dirt map path, separated by |.");
+
+                    string texture = pair[0].Trim();
+                    string dirt = pair[1].Trim();
+                    if (texture.IndexOfAny(new[] { '/', '\\' }) >= 0)
+                        throw new InvalidContentException("DirtMaps keys must be base texture filenames, not paths: " + texture);
+                    if (!dirtMapsByTexture.TryAdd(texture, dirt))
+                        throw new InvalidContentException("Duplicate DirtMaps base texture: " + texture);
+                    if (!File.Exists(Path.GetFullPath(dirt)))
+                        throw new InvalidContentException("DirtMaps file not found: " + dirt);
+                }
+            }
+
+            ModelContent result = base.Process(input, context);
+            foreach (string texture in dirtMapsByTexture.Keys)
+                if (!usedDirtMaps.Contains(texture))
+                    throw new InvalidContentException("DirtMaps base texture was not used by the model: " + texture);
+            return result;
+        }
+
         protected override MaterialContent ConvertMaterial(MaterialContent material, ContentProcessorContext context)
         {
          //   System.Diagnostics.Debugger.Launch();
@@ -104,7 +148,24 @@ namespace VehiclePipeline
             OpaqueDataDictionary processorParameters = new OpaqueDataDictionary();
             processorParameters.Add("EnvironmentMap", EnvironmentMap);
 
-            processorParameters.Add("DirtMap", DirtMap);
+            // NEW: unlisted and untextured materials stay clean in per-texture mode.
+            string materialDirtMap = DirtMap;
+            if (dirtMapsByTexture.Count > 0)
+            {
+                materialDirtMap = "";
+                if (material is BasicMaterialContent basic && basic.Texture != null)
+                {
+                    string texture = Path.GetFileName(basic.Texture.Filename);
+                    if (dirtMapsByTexture.TryGetValue(texture, out string mappedDirtMap))
+                    {
+                        materialDirtMap = mappedDirtMap;
+                        usedDirtMaps.Add(texture);
+                        context.Logger.LogImportantMessage("Dirt map for {0}: {1}", texture, materialDirtMap);
+                    }
+                }
+            }
+            processorParameters.Add("DirtMap", materialDirtMap);
+            processorParameters.Add("StraightDirtMapAlpha", dirtMapsByTexture.Count > 0);
             processorParameters.Add("DetailsMap", DetailsMap);
             processorParameters.Add("SpecularColorScale", SpecularColorScale);
 

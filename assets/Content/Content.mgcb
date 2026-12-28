@@ -33,6 +33,7 @@
 /processor:AnimatedVehicleProcessor
 /processorParam:Scale=1.05
 /processorParam:SpecularColorScale=0.5
+/processorParam:DirtMaps=skeeter_hull_texture_base.tga,Models/skimmer_hull_dirt2.tga
 /build:Models/skimmerNew.fbx
 
 #begin TimeOfDayAndLightsources.fx

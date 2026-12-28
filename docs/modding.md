@@ -173,8 +173,36 @@ using `FbxImporter` and `AnimatedVehicleProcessor`.
   `wheel_front_left_joint` / `wheel_front_right_joint` for wheels that steer
   (`SteerableFrontWheels`). Add an empty named `DriversSeat` where the driver goes. The node
   names come through as the model's bones.
-- **One 256×256 TGA** (a power of two), assigned in the material and saved next to the FBX.
-  A details map and a dirt map (also 256) are optional, as the MULE's are.
+- **Base textures:** use power-of-two TGAs, assigned in the materials and saved next to the FBX.
+  A details map and dirt maps are optional; the MULE uses 256×256 maps.
+
+**Dirt on multi-texture vehicles.** In Blender, use the existing UVs and Texture Paint to paint a
+separate RGBA image for each base texture that needs dirt. RGB is the dirt color; alpha is its
+coverage (transparent means clean). Save each image separately, for example as a power-of-two
+TGA. Preview by mixing it over the base color with its alpha; Blender's preview does not reproduce
+all of the game's lighting. Do not paint the dirt into the base texture if it should vary with
+condition.
+
+Add a `DirtMaps` processor parameter to the model's `Content.mgcb` entry. Each key is the exact,
+case-sensitive filename of an imported base texture, including its extension; each value is the
+corresponding dirt image path relative to `assets/Content`. Separate pairs with `|`, on one line:
+
+```text
+/processorParam:DirtMaps=skeeter_hull_texture_base.tga,Models/skimmer_hull_dirt.tga|skeeter_door_texture_base.tga,Models/skimmer_door_dirt.tga
+```
+
+This is an example: create those images before building. Materials whose base texture is not listed,
+including untextured glass, receive no dirt map. Materials sharing a base texture share its dirt
+map; overlapping UV islands share paint. Missing images, unmatched or duplicate keys and malformed
+entries fail the new-assets build. Use commas as shown: MGCB silently ignores parameters containing
+extra `=` or `:` characters. The maps are compiled with straight alpha, without color keying. The shader
+multiplies their alpha by `1 - condition`, so a pristine vehicle shows no dirt; dirt also reduces
+specular highlights and reflections. Already-baked grunge in a base texture remains visible.
+
+The original `/processorParam:DirtMap=Models/example.tga` still applies one shared map to every
+material with its previous processing. It cannot be combined with `DirtMaps`. Run the new-assets
+build after saving the images and changing the parameter; no FBX export is needed if the model and
+its UVs were not changed.
 
 **The studio's own FBX files.** The 247 original sources in `assets/Content/Models` are ASCII
 FBX 6.1; the later `skimmerNew.fbx` is a new asset. mgcb's Assimp can't read the original files.
