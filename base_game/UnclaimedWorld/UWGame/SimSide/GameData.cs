@@ -566,6 +566,8 @@ public class GameData
 				CRTDisplayScale = 0.8f,
 				ModelOffset = new Vector3(0f, 0f, 0f)
 			});
+
+				/*
 			// NEW: test the rebuilt skimmer with the studio's propeller clips, which the FBX round trip lost.
 			Model originalSkimmer = Instance.AllModels["skimmer"].Model;
 			Model newSkimmer = Instance.AllModels["skimmerNew"].Model;
@@ -585,7 +587,8 @@ public class GameData
 					}
 				}
 				newClips[clipName] = clip;
-			}
+			}*/
+
 			return Advance();
 		case 9:
 			Instance.AllModels.Add("utilityvehicle", new ModelData
