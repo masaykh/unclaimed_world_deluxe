@@ -198,11 +198,6 @@ namespace UWGame.SimSide.AI.Goals
             return true;
         }
 
-        private void QueuePassengerPickup(Entity passenger)
-        {
-            QueuePassengerPickup(passenger, Vector3.Zero);
-        }
-
         private void QueuePassengerPickup(Entity passenger, Vector3 destination)
         {
             vehicleComponent.PassengerItinerary.Add(new Passenger(null, 0, destination, passenger));
