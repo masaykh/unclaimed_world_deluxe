@@ -176,16 +176,20 @@ public sealed class VehicleAnimationRequestTests
         try
         {
             var vehicle = skimmer.Vehicle;
-            vehicle.WaitingForPassengers = 1;
-            typeof(GoalTakeoff).GetMethods(AnyInstance)
-                .Single(method => method.Name == "QueuePassengerPickup" && method.GetParameters().Length == 1)
-                .Invoke(goal, new object[] { passenger });
+            var destination = new Vector3(150f, 200f, 0f);
+            typeof(GoalTakeoff).GetMethod("QueuePassengerPickup", AnyInstance)!
+                .Invoke(goal, new object[] { passenger, destination });
+            Assert.AreEqual(1, vehicle.WaitingForPassengers);
+            Assert.HasCount(1, vehicle.PassengerItinerary);
+            Assert.AreSame(passenger, vehicle.PassengerItinerary[0].Entity);
+            Assert.AreEqual(destination, vehicle.PassengerItinerary[0].Destination);
             Assert.HasCount(3, goal.Subgoals);
             goal.ProcessSubgoals(Seconds(3));
             Assert.HasCount(0, skimmer.Renderable.ParallelAnimationConditions);
 
             vehicle.Passengers.Add(passenger);
             goal.ProcessSubgoals(Seconds(0));
+            Assert.AreEqual(0, vehicle.WaitingForPassengers);
             Assert.HasCount(0, skimmer.Renderable.ParallelAnimationConditions);
             goal.ProcessSubgoals(Seconds(0));
             var close = skimmer.Renderable.ParallelAnimationConditions.Single();
