@@ -17,6 +17,7 @@ using UWGame.SimSide;
 using UWGame.SimSide.AI.Goals;
 using UWGame.SimSide.Entities;
 using UWGame.SimSide.Entities.Body;
+using UWGame.SimSide.Processes;
 using UWGame.SimSide.Snapshots;
 
 namespace UWGame.Mods;
@@ -223,6 +224,10 @@ public static class DebugMonitorMod
                     if (command.EntityId == previewId) ClearPreview();
                     entity.Kill(null);
                 }
+                else if (command.Action == "damage" || command.Action == "restoreCondition")
+                {
+                    ApplyConditionCommand(command.Action, entity);
+                }
                 else if (command.Action == "transform" || command.Action == "play" || command.Action == "reset")
                 {
                     ApplyPreview(command, entity);
@@ -239,6 +244,41 @@ public static class DebugMonitorMod
         }
         Interlocked.Exchange(ref lastSnapshotMs, now);
         stateJson = Snapshot();
+    }
+
+    private static void ApplyConditionCommand(string action, Entity entity)
+    {
+        commandResultVersion++;
+        Interlocked.Exchange(ref lastSnapshotMs, long.MinValue);
+        if (entity?.NonLivingEntity == null)
+        {
+            commandResult = "Condition command failed: the entity or its condition is no longer available.";
+            return;
+        }
+        if (action == "damage")
+        {
+            entity.DoDamage(0.1f);
+            commandResult = "Condition damage applied; parts may have been destroyed.";
+        }
+        else
+        {
+            RestoreCondition(entity);
+            commandResult = "Condition restored; destroyed parts cannot be recovered.";
+        }
+    }
+
+    private static void RestoreCondition(Entity entity)
+    {
+        NonLivingEntity nonLiving = entity.NonLivingEntity;
+        nonLiving.MaxCondition = 1f;
+        if (entity.IsCompositeRoot && nonLiving.Integrity.HasValue)
+            nonLiving.Repair(RepairAction.Integrity, 1f);
+        if (entity.Parts == null)
+            nonLiving.Repair(RepairAction.Condition, 1f);
+        else
+            foreach (Entity part in entity.Parts)
+                RestoreCondition(part);
+        nonLiving.SetConditionDirty();
     }
 
     private static void ClearPreview(bool restoreAnimation = true)
@@ -470,6 +510,7 @@ public static class DebugMonitorMod
             ["name"] = Label(entity),
             ["category"] = category,
             ["canKill"] = CanKill(entity),
+            ["hasCondition"] = entity.NonLivingEntity != null,
             ["model"] = ModelDetail(entity),
             ["sections"] = sections,
         };
@@ -919,7 +960,8 @@ public static class DebugMonitorMod
             return "Command origin is not allowed.";
         }
         string action = query?["action"];
-        if ((action != "destroy" && action != "kill" && action != "transform" && action != "play" && action != "reset")
+        if ((action != "destroy" && action != "kill" && action != "damage" && action != "restoreCondition"
+            && action != "transform" && action != "play" && action != "reset")
             || !long.TryParse(query?["id"], NumberStyles.None, CultureInfo.InvariantCulture, out long id) || id < 0)
         {
             status = 400;

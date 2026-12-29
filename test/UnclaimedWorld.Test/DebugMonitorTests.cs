@@ -32,6 +32,9 @@ namespace UnclaimedWorld.Test
             StringAssert.Contains(page, "<title>UW debug monitor</title>");
             StringAssert.Contains(page, "/api/state", "the page asks for the snapshot");
             StringAssert.Contains(page, "Kill entity");
+            StringAssert.Contains(page, "sendCommand(\"damage\")");
+            StringAssert.Contains(page, "sendCommand(\"restoreCondition\")");
+            StringAssert.Contains(page, "!d.hasCondition");
             StringAssert.Contains(page, "oninput = scheduleTransform");
             StringAssert.Contains(page, "Play animation");
             StringAssert.Contains(page, "Reset model");
@@ -55,6 +58,56 @@ namespace UnclaimedWorld.Test
             Assert.IsTrue(Eligible(entity));
             entity.IsDead = true;
             Assert.IsFalse(Eligible(entity));
+        }
+
+        [TestMethod]
+        public void ConditionCommands_DamageAndRestoreLeavesAndCompositeIntegrity()
+        {
+            Entity NewEntity()
+            {
+                var entity = (Entity)RuntimeHelpers.GetUninitializedObject(typeof(Entity));
+                entity.Components = new();
+                typeof(Entity).GetProperty("EntityType")!.SetValue(entity, new EntityType("condition-test")
+                {
+                    NonLivingType = new NonLivingType { IntegrityWeightInCondition = 0.5f, Repairability = 1f }
+                });
+                var condition = (NonLivingEntity)RuntimeHelpers.GetUninitializedObject(typeof(NonLivingEntity));
+                condition.Parent = entity;
+                condition.Condition = 1f;
+                condition.MaxCondition = 1f;
+                entity.Components[typeof(NonLivingEntity)] = condition;
+                return entity;
+            }
+
+            var root = NewEntity();
+            var first = NewEntity();
+            var second = NewEntity();
+            root.Parts = new List<Entity> { first, second };
+            first.PartOf = root;
+            second.PartOf = root;
+            var apply = typeof(DebugMonitorMod).GetMethod("ApplyConditionCommand", BindingFlags.Static | BindingFlags.NonPublic)!;
+            void Apply(string action, Entity? entity) => apply.Invoke(null, new object?[] { action, entity });
+
+            Apply("damage", root);
+            Assert.AreEqual(0.9f, first.NonLivingEntity.Condition, 0.0001f);
+            Assert.AreEqual(0.9f, second.NonLivingEntity.Condition, 0.0001f);
+            Assert.AreEqual(0.9f, root.NonLivingEntity.Integrity!.Value, 0.0001f);
+            Assert.AreEqual(0.9f, root.NonLivingEntity.Condition, 0.0001f);
+            Assert.AreEqual(0.97f, first.NonLivingEntity.MaxCondition, 0.0001f);
+            Apply("damage", root);
+            Assert.AreEqual(0.8f, root.NonLivingEntity.Condition, 0.0001f);
+            Apply("restoreCondition", root);
+            Assert.AreEqual(1f, first.NonLivingEntity.Condition, 0.0001f);
+            Assert.AreEqual(1f, second.NonLivingEntity.Condition, 0.0001f);
+            Assert.AreEqual(1f, first.NonLivingEntity.MaxCondition, 0.0001f);
+            Assert.AreEqual(1f, root.NonLivingEntity.Integrity!.Value, 0.0001f);
+            Assert.AreEqual(1f, root.NonLivingEntity.Condition, 0.0001f);
+            Apply("damage", first);
+            Assert.AreEqual(0.9f, first.NonLivingEntity.Condition, 0.0001f);
+            Apply("restoreCondition", first);
+            Assert.AreEqual(1f, first.NonLivingEntity.Condition, 0.0001f);
+            Apply("damage", null);
+            StringAssert.Contains((string)typeof(DebugMonitorMod).GetField("commandResult", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!, "failed");
         }
 
         [TestMethod]
@@ -175,6 +228,10 @@ namespace UnclaimedWorld.Test
                 using var http = new HttpClient { BaseAddress = new Uri($"http://localhost:{port}/"), Timeout = TimeSpan.FromSeconds(10) };
                 const string command = "/api/command?action=destroy&id=12&session=test-session";
                 const string kill = "/api/command?action=kill&id=56&session=test-session";
+                const string damage = "/api/command?action=damage&id=12&session=test-session";
+                const string restore = "/api/command?action=restoreCondition&id=12&session=test-session";
+                Assert.AreEqual(HttpStatusCode.MethodNotAllowed, (await http.GetAsync(damage)).StatusCode);
+                Assert.AreEqual(HttpStatusCode.MethodNotAllowed, (await http.GetAsync(restore)).StatusCode);
                 Assert.AreEqual(HttpStatusCode.MethodNotAllowed, (await http.GetAsync(command)).StatusCode);
                 Assert.AreEqual(HttpStatusCode.MethodNotAllowed, (await http.GetAsync(kill)).StatusCode);
                 Assert.AreEqual(HttpStatusCode.Forbidden, (await http.PostAsync(command, null)).StatusCode);
@@ -190,11 +247,17 @@ namespace UnclaimedWorld.Test
 
                 Assert.AreEqual(HttpStatusCode.Forbidden, await Send(command, "https://example.com"));
                 Assert.AreEqual(HttpStatusCode.Forbidden, await Send(kill, "https://example.com"));
+                Assert.AreEqual(HttpStatusCode.Forbidden, await Send(damage, "https://example.com"));
+                Assert.AreEqual(HttpStatusCode.Forbidden, await Send(restore, "https://example.com"));
+                Assert.AreEqual(HttpStatusCode.BadRequest, await Send("/api/command?action=damage&id=-1"));
+                Assert.AreEqual(HttpStatusCode.BadRequest, await Send("/api/command?action=restoreCondition&id=-1"));
                 Assert.AreEqual(HttpStatusCode.BadRequest, await Send("/api/command?action=destroy&id=-1"));
                 Assert.AreEqual(HttpStatusCode.BadRequest, await Send("/api/command?action=kill&id=-1"));
                 Assert.AreEqual(HttpStatusCode.BadRequest, await Send("/api/command?action=other&id=12"));
                 Assert.AreEqual(HttpStatusCode.Conflict, await Send(command));
                 Assert.AreEqual(HttpStatusCode.Conflict, await Send(kill));
+                Assert.AreEqual(HttpStatusCode.Conflict, await Send(damage));
+                Assert.AreEqual(HttpStatusCode.Conflict, await Send(restore));
 
                 var flags = BindingFlags.Static | BindingFlags.NonPublic;
                 typeof(DebugMonitorMod).GetField("sessionToken", flags)!.SetValue(null, "test-session");
@@ -214,11 +277,19 @@ namespace UnclaimedWorld.Test
                 Assert.AreEqual(HttpStatusCode.Accepted, await Send(kill, $"http://localhost:{port}"));
                 Assert.AreEqual(HttpStatusCode.Accepted, await Send(transform));
                 Assert.AreEqual(HttpStatusCode.Accepted, await Send(play));
+                Assert.AreEqual(HttpStatusCode.Accepted, await Send(damage));
+                Assert.AreEqual(HttpStatusCode.Accepted, await Send(restore));
+                Assert.AreEqual(HttpStatusCode.Conflict, await Send(damage.Replace("session=test-session", "session=old")));
+                Assert.AreEqual(HttpStatusCode.Conflict, await Send(restore.Replace("session=test-session", "session=old")));
                 await http.GetAsync("/api/state?cat=creatures&id=34");
 
                 var queue = (IEnumerable)typeof(DebugMonitorMod).GetField("commands", flags)!.GetValue(null)!;
                 object[] queued = queue.Cast<object>().ToArray();
-                Assert.AreEqual(4, queued.Length);
+                Assert.AreEqual(6, queued.Length);
+                Assert.AreEqual("damage", queued[4].GetType().GetProperty("Action")!.GetValue(queued[4]));
+                Assert.AreEqual("restoreCondition", queued[5].GetType().GetProperty("Action")!.GetValue(queued[5]));
+                Assert.AreEqual(12L, queued[4].GetType().GetProperty("EntityId")!.GetValue(queued[4]));
+                Assert.AreEqual(12L, queued[5].GetType().GetProperty("EntityId")!.GetValue(queued[5]));
                 object? Value(int index, string property) => queued[index].GetType().GetProperty(property)!.GetValue(queued[index]);
                 Assert.AreEqual("test-session", Value(0, "Session"));
                 Assert.AreEqual(12L, Value(0, "EntityId"), "a later selection must not change the command target");
