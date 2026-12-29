@@ -68,7 +68,7 @@ public sealed class VehicleSeatsPanelTests
 
         var seats = VehicleSeatsPanel.Describe(vehicle);
 
-        Assert.AreEqual("Awaiting cargo from", seats[2].Status);
+        Assert.AreEqual("Awaiting cargo: ", seats[2].Status);
         Assert.AreSame(hauler, seats[2].Expected);
         Assert.AreEqual("Driver seat", seats[0].Name);
         Assert.AreEqual("1.5/4", seats[4].Cargo);
