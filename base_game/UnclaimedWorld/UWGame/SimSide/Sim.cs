@@ -714,6 +714,8 @@ public class Sim : GameScreen, ISnapshot
 		}
 		snapshotEntities = sn.DoList(snapshotEntities);
 		CollectionOfCollections = (Collections)sn.DoISnapshot(CollectionOfCollections);
+		// BASE: preserve the activity allocator even if its highest-ID activity has ended.
+		AI.Activities.Activity.SnapshotIDCounter(sn);
 		AllStructures = sn.DoList(AllStructures);
 		AllTerrainEntities = sn.DoList(AllTerrainEntities);
 		elapsedTime = sn.DoTimeSpan(elapsedTime);
@@ -872,7 +874,7 @@ public class Sim : GameScreen, ISnapshot
 
 	public Snapshotter.Version DoVersion(Snapshotter sn)
 	{
-		version = sn.DoVersion(Snapshotter.Version.Original);
+		version = sn.DoVersion(Snapshotter.Version.ActivityReferences);
 		return version;
 	}
 
@@ -1063,6 +1065,7 @@ public class Sim : GameScreen, ISnapshot
 		SubtileLayer.CreateLookupCollection();
 		SubtileLayers.CreateLookupCollection();
 		Goal.CreateLookupCollection();
+		AI.Activities.Activity.CreateLookupCollection(); // BASE: activities are saved by their owners.
 		SimProcess.CreateLookupCollection();
 		ProcessMemory.CreateLookupCollection();
 		SimEffect.CreateLookupCollection();

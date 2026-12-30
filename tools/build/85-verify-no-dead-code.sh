@@ -66,7 +66,7 @@ trap 'rm -f "$UW_REPO/.editorconfig"; rm -rf "$WORK"' EXIT INT TERM
 # original_src so they can be diffed against it (tools/ModelPipeline). Held to the decompiled
 # game's standard, not ours - a later section of an .editorconfig wins.
 STUDIO_TOOLS='tools/ModelPipeline/**.cs'
-OURS='{mods/**.cs,tools/**.cs,base_game/Shared/**.cs,base_game/UnclaimedWorld/UWGame/Port/**.cs,base_game/UnclaimedWorld/UWGame/Mods/**.cs,base_game/UnclaimedWorld/UWGame/Control/Replays/ReplayTrace.cs}'
+OURS='{mods/**.cs,tools/**.cs,base_game/Shared/**.cs,base_game/UnclaimedWorld/UWGame/Port/**.cs,base_game/UnclaimedWorld/UWGame/Mods/**.cs,base_game/UnclaimedWorld/UWGame/Control/Replays/ReplayTrace.cs,base_game/UnclaimedWorld/UWGame/SimSide/AI/Activities/*PassengerPickupActivity.cs}'
 cat > .editorconfig <<EOF
 root = true
 [*.cs]

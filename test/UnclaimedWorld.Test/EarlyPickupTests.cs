@@ -67,7 +67,7 @@ public sealed class EarlyPickupTests
         vehicle = Blank<VehicleContainer>();
         vehicle.Parent = aircraft;
         vehicle.Passengers = new List<Entity>();
-        vehicle.PassengerItinerary = new List<Passenger>();
+        aircraft.Contains = vehicle;
     }
 
     [TestCleanup]
@@ -125,45 +125,80 @@ public sealed class EarlyPickupTests
     public void ARiderWhoIsThereFirstWaitsForThePilot()
     {
         Reserve();
-        vehicle.PassengerItinerary.Add(new Passenger(null, 0, Vector3.Zero, rider));
+        var activity = PassengerPickupTestHelpers.CreateAircraft(pilot, aircraft);
+        PassengerPickupTestHelpers.Itinerary(activity).Add(new Passenger(null, 0, Vector3.Zero, rider));
+        activity.AddMember(rider);
+        Assert.IsNull(vehicle.DrivenBy);
+        Assert.AreSame(activity, PassengerPickupTestHelpers.GetPassengerActivity(rider));
+        Assert.AreEqual(1, PassengerPickupTestHelpers.WaitingForPassengers(activity, vehicle));
+        knowledge.ClearInUseBy(aircraft.EntityID, pilot.EntityID);
         var (status, queued) = RiderReachesTheAircraft();
         Assert.AreEqual(Status.Completed, status);
         CollectionAssert.AreEqual(new[] { "GoalWaitForRide", "GoalEnterVehicleAsPassenger" }, queued);
         Assert.IsEmpty(vehicle.Passengers);
+        PassengerPickupTestHelpers.Call(activity, "CheckVehicleKnowledge");
+        Assert.IsNull(PassengerPickupTestHelpers.GetPassengerActivity(rider));
+        (status, queued) = RiderReachesTheAircraft();
+        Assert.AreEqual(Status.Failed, status);
+        Assert.IsEmpty(queued);
     }
 
     [TestMethod]
     public void ARiderWhosePilotGaveUpDoesNotWait()
     {
         Reserve();
-        vehicle.PassengerItinerary.Add(new Passenger(null, 0, Vector3.Zero, rider));
-        knowledge.ClearInUseBy(aircraft.EntityID, pilot.EntityID);
+        var activity = PassengerPickupTestHelpers.CreateAircraft(pilot, aircraft);
+        PassengerPickupTestHelpers.Itinerary(activity).Add(new Passenger(null, 0, Vector3.Zero, rider));
+        activity.AddMember(rider);
+        PassengerPickupTestHelpers.Call(activity, "CancelPendingPickups");
         var (status, queued) = RiderReachesTheAircraft();
         Assert.AreEqual(Status.Failed, status);
         Assert.IsEmpty(queued);
     }
 
     [TestMethod]
-    public void CancellingForgetsOnlyAircraftRidersWhoAreNotAboard()
+    public void ARiderDoesNotBoardAnAircraftHeCannotSee()
     {
-        var aboard = new Passenger(null, 0, Vector3.Zero, pilot);
-        var ground = new Passenger(1, 2, Vector3.Zero, aircraft);
-        vehicle.Passengers.Add(pilot);
-        vehicle.PassengerItinerary.AddRange(new[] { aboard, new Passenger(null, 0, Vector3.Zero, rider), ground });
-        vehicle.WaitingForPassengers = 1;
-        vehicle.CancelPendingPickups();
-        CollectionAssert.AreEqual(new[] { aboard, ground }, vehicle.PassengerItinerary);
-        Assert.AreEqual(0, vehicle.WaitingForPassengers);
+        Reserve();
+        var activity = PassengerPickupTestHelpers.CreateAircraft(pilot, aircraft);
+        PassengerPickupTestHelpers.Itinerary(activity).Add(new Passenger(null, 0, Vector3.Zero, rider));
+        activity.AddMember(rider);
+        vehicle.DrivenBy = pilot;
+        knowledge.MemoryFacts[aircraft.EntityID] = new MemoryFact();
+
+        var (status, queued) = RiderReachesTheAircraft();
+        Assert.AreEqual(Status.Completed, status);
+        CollectionAssert.AreEqual(new[] { "GoalWaitForRide", "GoalEnterVehicleAsPassenger" }, queued);
+
+        // A remembered aircraft keeps the arrangement alive.
+        PassengerPickupTestHelpers.Call(activity, "CheckVehicleKnowledge");
+        Assert.AreSame(activity, PassengerPickupTestHelpers.GetPassengerActivity(rider));
     }
 
     [TestMethod]
-    public void TheReservationAndTheWaitSurviveASave()
+    public void CancellingForgetsOnlyAircraftRidersWhoAreNotAboard()
     {
-        vehicle.WaitingForPassengers = 2;
+        var activity = PassengerPickupTestHelpers.CreateAircraft(pilot, aircraft);
+        var itinerary = PassengerPickupTestHelpers.Itinerary(activity);
+        var aboard = new Passenger(null, 0, Vector3.Zero, pilot);
+        vehicle.Passengers.Add(pilot);
+        itinerary.AddRange(new[] { aboard, new Passenger(null, 0, Vector3.Zero, rider) });
+        activity.AddMember(rider);
+        Assert.AreEqual(1, PassengerPickupTestHelpers.WaitingForPassengers(activity, vehicle));
+        PassengerPickupTestHelpers.Call(activity, "CancelPendingPickups");
+        CollectionAssert.AreEqual(new[] { aboard }, itinerary);
+        Assert.IsFalse(activity.Members.Contains(rider));
+        Assert.AreEqual(0, PassengerPickupTestHelpers.WaitingForPassengers(activity, vehicle));
+    }
+
+    [TestMethod]
+    public void TheTriggerReservationAndVehicleSnapshotSurviveASave()
+    {
         using var stream = new MemoryStream();
         var writer = new Snapshotter { mode = Snapshotter.Mode.Save };
         typeof(Snapshotter).GetField("m_writer", AnyInstance)!.SetValue(writer, new BinaryWriter(stream));
         writer.DoObject(Tuple.Create(aircraft.EntityID, pilot.EntityID), verifyField: false);
+        vehicle.DoVersion(writer);
         vehicle.DoSnapshot(writer);
 
         stream.Position = 0;
@@ -171,8 +206,27 @@ public sealed class EarlyPickupTests
         typeof(Snapshotter).GetField("m_reader", AnyInstance)!.SetValue(reader, new BinaryReader(stream));
         Assert.AreEqual(Tuple.Create(aircraft.EntityID, pilot.EntityID), reader.DoObject(null, verifyField: false), "Trigger.messageInfo");
         var loaded = Blank<VehicleContainer>();
+        loaded.DoVersion(reader);
         loaded.DoSnapshot(reader);
-        Assert.AreEqual(2, loaded.WaitingForPassengers);
         Assert.AreEqual(stream.Length, stream.Position);
+    }
+
+    [TestMethod]
+    public void ObsoleteOptionalSnapshotAcceptsNullAndRejectsPayload()
+    {
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true);
+        writer.Write("null");
+        writer.Write("OldActivity");
+        writer.Flush();
+        stream.Position = 0;
+        using var binaryReader = new BinaryReader(stream, System.Text.Encoding.UTF8, leaveOpen: true);
+        var reader = new Snapshotter { mode = Snapshotter.Mode.Load };
+        typeof(Snapshotter).GetField("m_reader", AnyInstance)!.SetValue(reader, binaryReader);
+        var reject = typeof(Snapshotter).GetMethod("RejectObsoleteSnapshot", AnyInstance)!;
+        reject.Invoke(reader, new object[] { "unsupported pickup" });
+        var error = Assert.ThrowsExactly<TargetInvocationException>(() => reject.Invoke(reader, new object[] { "unsupported pickup" }));
+        Assert.IsInstanceOfType<InvalidOperationException>(error.InnerException);
+        Assert.AreEqual("unsupported pickup", error.InnerException!.Message);
     }
 }

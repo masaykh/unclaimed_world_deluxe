@@ -19,6 +19,7 @@ using UWGame.SimSide.Processes;
 using UWGame.SimSide.Combat;
 using UWGame.SimSide.Maps.Regions;
 using UWGame.SimSide.Entities.Containers.Components;
+using UWGame.SimSide.AI.Activities;
 namespace UWGame.SimSide.AI.Goals
 {
     /// <summary>
@@ -496,8 +497,11 @@ namespace UWGame.SimSide.AI.Goals
 
             AddSubgoal(moveToVehicle);
 
-            // DrivingVehicle trigger = new DrivingVehicle(entity, TriggerPriority.Normal, 5, DestinationTilePos);
-            AddSubgoal(new GoalEnterVehicleAsDriver(entity, vehicleToUse.EntityID, new Trigger(entity, null, GameData.Instance.AllTriggerTypes["drivenVehicle"])));
+            // NEW: keep the longer aircraft pickup range when the pilot enters; ground vehicles retain the standard range.
+            Trigger boardingTrigger = ((VehicleContainerType)vehicleToUse.EntityType.ContainerType).Aircraft != null
+                ? Trigger.CreateAircraftPickup(entity)
+                : new Trigger(entity, null, GameData.Instance.AllTriggerTypes["drivenVehicle"]);
+            AddSubgoal(new GoalEnterVehicleAsDriver(entity, vehicleToUse.EntityID, boardingTrigger));
 
             GoByVehicle(vehicleToUse);
             AnnouncePickup(vehicleToUse);
@@ -512,33 +516,31 @@ namespace UWGame.SimSide.AI.Goals
         {
             if (((VehicleContainerType)vehicleToUse.EntityType.ContainerType).Aircraft != null)
             {
-                entity.AttachTrigger(new Trigger(entity, null, GameData.Instance.AllTriggerTypes["drivenVehicle"],
-                    messageInfo: Tuple.Create(vehicleToUse.EntityID, entity.EntityID)));
+                // NEW: the pilot owns the activity without retaining the aircraft entity.
+                if (DestinationTilePos.HasValue)
+                    AircraftPassengerPickupActivity.GetOrCreate(entity, vehicleToUse.EntityID, DestinationTilePos.Value.ToPoint());
+                entity.AttachTrigger(Trigger.CreateAircraftPickup(entity,
+                    Tuple.Create(vehicleToUse.EntityID, entity.EntityID), vehicleToUse.PlaySiteLocation));
             }
         }
 
         /// <summary>
-        /// NEW (issue #49): a ride request that reaches the pilot on his way to the aircraft. The walk
-        /// in front would swallow it (GoalFollowPath), so the queued takeoff answers.
+        /// NEW (issue #49): handle an aircraft pickup offer before the walking goal can consume it.
         /// </summary>
         private bool HandlePickMeUpBeforeBoarding(Message message)
         {
-            if (message.MessageType != Message.MessageTypes.PickMeUp || !UsedVehicle.HasValue || entity.DrivingVehicle.HasValue)
+            if (message.MessageType != Message.MessageTypes.PickMeUp || !UsedVehicle.HasValue
+                || entity.DrivingVehicle.HasValue || !DestinationTilePos.HasValue
+                || entityIntelligence.Allegiance.SharedKnowledge.GetInUseBy(UsedVehicle.Value) != entity.EntityID
+                || entityIntelligence.GetKnownData(UsedVehicle.Value, out IKnownEntityData aircraft)
+                    is not (EntityResult.SeenDirectly or EntityResult.Remembered)
+                || (aircraft.EntityType.ContainerType as VehicleContainerType)?.Aircraft == null)
             {
                 return false;
             }
-            foreach (Goal subgoal in Subgoals)
-            {
-                if (subgoal is GoalTakeoff takeoff)
-                {
-                    if (entity.GetDrivenOrAcquiredVehicle(out Entity aircraft) && aircraft != null)
-                    {
-                        takeoff.HandlePickMeUpBeforeBoarding(aircraft, message);
-                    }
-                    return true;
-                }
-            }
-            return false;
+
+            AircraftPassengerPickupActivity.GetOrCreate(entity, aircraft.EntityID, DestinationTilePos.Value.ToPoint()).BeforeBoarding(message);
+            return true;
         }
 
         /// <summary>
@@ -552,11 +554,10 @@ namespace UWGame.SimSide.AI.Goals
             {
                 return;
             }
-            VehicleContainer vehicleComponent = Entity.FindByID(UsedVehicle.Value)?.Vehicle;
-            if (vehicleComponent?.Aircraft != null)
+            if (entityIntelligence.PickupActivity is AircraftPassengerPickupActivity activity && activity.IsVehicle(UsedVehicle.Value))
             {
                 entity.DeleteTriggerOfType(GameData.Instance.AllTriggerTypes["drivenVehicle"]);
-                vehicleComponent.CancelPendingPickups();
+                activity.CancelPendingPickups();
             }
         }
 
@@ -1496,6 +1497,11 @@ namespace UWGame.SimSide.AI.Goals
             entity.Locomotor.MoveSpeed = 0f; // ?? is this the best place?
 
             WithdrawPickup(); // before the reservation is released below
+
+            // NEW: a cancelled trip may end after boarding but before takeoff activates, including after load.
+            if (UsedVehicle.HasValue && entityIntelligence.PickupActivity is AircraftPassengerPickupActivity activity
+                && activity.IsVehicle(UsedVehicle.Value))
+                activity.CancelPendingPickups();
 
             // let other people use the vehicle now:
             if (UsedVehicle != null && VehicleUseByGoal == VehicleUse.FreeUpAfterUse)

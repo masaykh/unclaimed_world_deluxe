@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text;
 using UWGame.SimSide.Entities;
 using Microsoft.Xna.Framework;
+using UWGame.SimSide.AI.Activities;
 using UWGame.SimSide.Snapshots;
 using UWGame.SimSide.Entities.Containers.Components;
 namespace UWGame.SimSide.AI.Goals
@@ -68,14 +69,17 @@ namespace UWGame.SimSide.AI.Goals
         {
             Status = Status.Active;
 
-            // BASE: a passenger can board while this wait is queued behind takeoff animation setup.
+            // BASE: a passenger can board or a reservation can end while this wait is queued.
             Entity vehicle;
-            if (entity.GetDrivenVehicle(out vehicle) && vehicle != null
-                && vehicle.Vehicle.Passengers.Contains(passenger))
+            if (entity.GetDrivenVehicle(out vehicle) && vehicle != null)
             {
-                SetNoLongerWaiting(vehicle.Vehicle);
-                Status = Status.Completed;
-                return;
+                PassengerPickupActivity activity = PassengerPickupActivity.ForDriver(entity, vehicle.EntityID);
+                if (activity == null || !activity.IsPending(passenger, vehicle.Vehicle))
+                {
+                    activity?.PassengerFinished(passenger);
+                    Status = Status.Completed;
+                    return;
+                }
             }
 
             passenger.SendMessage(new Message(entity, Message.MessageTypes.HopOnBoard, null));
@@ -106,12 +110,13 @@ namespace UWGame.SimSide.AI.Goals
 
             VehicleContainer vehicleComponent = vehicle.Vehicle;
 
-            if (vehicleComponent.WaitingForPassengers == 0) // we may have missed a message form a boading passenger
+            // NEW: a boarding message may have been missed while another passenger was awaited.
+            PassengerPickupActivity activity = PassengerPickupActivity.ForDriver(entity, vehicle.EntityID);
+            if (activity == null || !activity.IsPending(passenger, vehicleComponent))
             {
+                activity?.PassengerFinished(passenger);
                 Status = Status.Completed;
-
-                // ExitIfFailedOrCompleted();
-                return; // Status;
+                return;
             }
 
             if (maxPeriodInSeconds == null)
@@ -141,14 +146,8 @@ namespace UWGame.SimSide.AI.Goals
 
         private void SetNoLongerWaiting(VehicleContainer vehicle)
         {
-
-            vehicle.WaitingForPassengers--;
-            if (vehicle.WaitingForPassengers < 0)
-            {
-                vehicle.WaitingForPassengers = 0;
-            }
-
-
+            // NEW: a timed-out rider is no longer part of the activity's itinerary.
+            PassengerPickupActivity.ForDriver(entity, vehicle.Parent.EntityID)?.PassengerFinished(passenger);
         }
 
         public override bool HandleMessage(Message message)

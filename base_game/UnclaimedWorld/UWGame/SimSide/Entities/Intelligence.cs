@@ -8,6 +8,7 @@ using System.Linq;
 using System.Text;
 using UWGame.ClientSide.GameEvents;
 using UWGame.SimSide.AI;
+using UWGame.SimSide.AI.Activities;
 using UWGame.SimSide.AI.Goals;
 using UWGame.SimSide.AI.Pathfinding;
 using UWGame.SimSide.AI.StrategicDecisions;
@@ -31,6 +32,12 @@ namespace UWGame.SimSide.Entities
 {
     public class Intelligence: Component
     {
+        // NEW: the driver owns the shared pickup activity, even while the vehicle is unseen.
+        internal PassengerPickupActivity PickupActivity;
+        // NEW: passengers share the driver's activity without owning its snapshot.
+        internal PassengerPickupActivity PassengerActivity;
+        private ActivityID? snapshotPassengerActivity;
+
         public string FirstName
         {
             get;
@@ -169,11 +176,11 @@ namespace UWGame.SimSide.Entities
         {
             base.DoVersion(sn); // each class in the class hierarchy snapshots and maintains their own version.
 
-            version = sn.DoVersion(Snapshotter.Version.Original); // increase this number and make sure to add repair code in DoSnapshot to bring older versions up to this new version!
+            version = sn.DoVersion(Snapshotter.Version.ActivityReferences);
             return version;
         }
 
-       
+
         public override ISnapshot DoSnapshot(Snapshotter sn)
         {
             base.DoSnapshot(sn);
@@ -229,6 +236,10 @@ namespace UWGame.SimSide.Entities
             IntrinsicWeapons = sn.DoDictionary(IntrinsicWeapons);
             profession = sn.DoGameData(profession);
             professionIsDirty = sn.DoBool(professionIsDirty);
+            // NEW: the driver snapshots the activity exactly once.
+            PickupActivity = (PassengerPickupActivity)sn.DoISnapshot(PickupActivity);
+            snapshotPassengerActivity = sn.SnapshotID<Activity, ActivityID>(PassengerActivity);
+            sn.Ignore(PassengerActivity);
 
             sn.Ignore(CropsMapForAgent);
             sn.Ignore(PathPlanner);
@@ -271,6 +282,8 @@ namespace UWGame.SimSide.Entities
             }
 
             Allegiance = LookUp<Allegiance, AllegianceID>.FindByID(snapshotAllegianceID);
+            PickupActivity?.LoadPostProcess(sn); // NEW: resolve members after all entity IDs are loaded.
+            RestorePassengerActivity();
 
             if (snapshotCropsMap.HasValue)
             {
@@ -1430,8 +1443,10 @@ namespace UWGame.SimSide.Entities
 
         public override void Update(GameTime time)
         {
+            // NEW: remembered vehicles remain valid until the driver's knowledge reports destruction.
+            PickupActivity?.CheckVehicleKnowledge();
             UpdateCommonSystems(time);
-            
+
             if (Parent.IsOnPlaySite())
             {
                 UpdatePlaySiteSystemsOnly(time);         
@@ -1910,8 +1925,18 @@ namespace UWGame.SimSide.Entities
 
         }
 
+        private void RestorePassengerActivity()
+        {
+            if (!snapshotPassengerActivity.HasValue)
+                return;
+            PassengerActivity = LookUp<Activity, ActivityID>.FindByID(snapshotPassengerActivity.Value) as PassengerPickupActivity
+                ?? throw new InvalidOperationException("Passenger pickup activity is missing or has the wrong type.");
+        }
+
         public void Destroy()
         {
+            PassengerActivity?.RemovePassenger(Parent); // NEW: a destroyed rider leaves the shared activity.
+            PickupActivity?.End(); // NEW: an activity cannot outlive its driver.
             if (Brain != null)
             {
                 Brain.RemoveAllSubgoals();

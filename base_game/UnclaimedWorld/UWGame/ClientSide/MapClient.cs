@@ -2494,7 +2494,8 @@ namespace UWGame.ClientSide
                 }
 
             }
-
+            // NEW: the debug mod adds registered trigger areas to the ranges overlay.
+            UWGame.Mods.DebugMod.DrawTriggerRanges(this);
         }
 
         //public void DrawInterest()

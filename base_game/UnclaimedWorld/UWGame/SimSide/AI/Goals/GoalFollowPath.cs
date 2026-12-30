@@ -133,8 +133,6 @@ namespace UWGame.SimSide.AI.Goals
 
             if (vehicle != null)
             {   // update passenger info
-                // we may be able to pick some of these up - no longer!
-                vehicle.Vehicle.WaitingForPassengers = 0;
                 // find drop off points for passengers on board:
                 ManagePassengersWithNewPath(vehicle);
 
@@ -186,14 +184,17 @@ namespace UWGame.SimSide.AI.Goals
         {
 
             VehicleContainer vehicleComponent = drivenVehicle.Vehicle;
+            // NEW: ground pickup is WIP and has not been tested in gameplay.
+            if (!(PassengerPickupActivity.ForDriver(entity, drivenVehicle.EntityID) is GroundVehiclePassengerPickupActivity activity))
+                return;
 
             List<Passenger> newItinerary = new List<Passenger>();
             Passenger currentPassenger;
             // find new drop off points for passengers on board:
-            for (int i = 0; i < vehicleComponent.PassengerItinerary.Count; i++)
+            foreach (Passenger scheduledPassenger in activity.PassengerItinerary.ToArray())
             {
                 Vector2? dropOffPoint = null;
-                currentPassenger = vehicleComponent.PassengerItinerary[i];
+                currentPassenger = scheduledPassenger;
                 if (vehicleComponent.Passengers.Contains(currentPassenger.Entity)) // is he on board?
                 {
                     bool addNewWaypoint;
@@ -239,7 +240,14 @@ namespace UWGame.SimSide.AI.Goals
                   }*/
             }
 
-            vehicleComponent.PassengerItinerary = newItinerary;
+            // NEW: remove abandoned reservations and keep the revised on-board routes.
+            activity.CancelPendingPickups();
+            if (!activity.HasEnded)
+            {
+                activity.PassengerItinerary = newItinerary;
+                if (newItinerary.Count == 0)
+                    activity.End();
+            }
 
         }
 
@@ -597,8 +605,9 @@ namespace UWGame.SimSide.AI.Goals
 
                                 VehicleContainer vehicleComponent = vehicleEntity.Vehicle;
 
-                                if (vehicleComponent.PassengerItinerary != null &&
-                                    vehicleComponent.PassengerItinerary.Count > 0)
+                                // NEW: waypoint itineraries are owned by the ground pickup activity (WIP).
+                                if (PassengerPickupActivity.ForDriver(entity, vehicleEntity.EntityID) is GroundVehiclePassengerPickupActivity pickup &&
+                                    pickup.PassengerItinerary.Count > 0)
                                 {
                                     HandlePassengerDropoffsAndPickups(traverseEdge, vehicleComponent);
                                 }
@@ -646,7 +655,7 @@ namespace UWGame.SimSide.AI.Goals
             // we may drop somebody off here also:
             while (IsAtDropoff(vehicleComponent, traverseEdge.Number, out passenger))
             {
-                vehicleComponent.TellPassengerToGetOff(entity, passenger);
+                PassengerPickupActivity.TellPassengerToGetOff(entity, vehicleComponent.Parent.EntityID, passenger.Entity);
 
                 StartDelay(0.8);
             }
@@ -718,12 +727,16 @@ namespace UWGame.SimSide.AI.Goals
         {
             passenger = null;
 
-            for (int i = lastIndex; i < vehicleComponent.PassengerItinerary.Count; i++)
+            // NEW: a synchronous drop-off can end the activity between waypoint checks.
+            var itinerary = PassengerPickupActivity.ForDriver(entity, vehicleComponent.Parent.EntityID)?.PassengerItinerary;
+            if (itinerary == null)
+                return false;
+            for (int i = lastIndex; i < itinerary.Count; i++)
             {
-                if (waypointNumber == vehicleComponent.PassengerItinerary[i].RendezvousWaypointNumber &&
-                    !vehicleComponent.Passengers.Contains(vehicleComponent.PassengerItinerary[i].Entity)) // not already on board...
+                if (waypointNumber == itinerary[i].RendezvousWaypointNumber &&
+                    !vehicleComponent.Passengers.Contains(itinerary[i].Entity)) // not already on board...
                 {
-                    passenger = vehicleComponent.PassengerItinerary[i];
+                    passenger = itinerary[i];
                     lastIndex = i + 1;
                     return true;
                 }
@@ -769,12 +782,15 @@ namespace UWGame.SimSide.AI.Goals
         {
             passenger = null;
 
-            for (int i = 0; i < vehicleComponent.PassengerItinerary.Count; i++)
+            var itinerary = PassengerPickupActivity.ForDriver(entity, vehicleComponent.Parent.EntityID)?.PassengerItinerary;
+            if (itinerary == null)
+                return false;
+            for (int i = 0; i < itinerary.Count; i++)
             {
-                if (waypointNumber == vehicleComponent.PassengerItinerary[i].DropoffWaypointNumber &&
-                    vehicleComponent.Passengers.Contains(vehicleComponent.PassengerItinerary[i].Entity)) // is on board...
+                if (waypointNumber == itinerary[i].DropoffWaypointNumber &&
+                    vehicleComponent.Passengers.Contains(itinerary[i].Entity)) // is on board...
                 {
-                    passenger = vehicleComponent.PassengerItinerary[i];
+                    passenger = itinerary[i];
                     return true;
                 }
             }
@@ -829,9 +845,15 @@ namespace UWGame.SimSide.AI.Goals
                                 if (vehicle != null)
                                 {
                                     VehicleContainer vehicleComponent = vehicle.Vehicle;
+                                    // NEW: before boarding, the pickup activity belongs to the pilot, not the vehicle.
+                                    PassengerPickupActivity pickupActivity = message.Sender.Intelligence?.PickupActivity;
+                                    int waiting = pickupActivity?.IsVehicle(vehicle.EntityID) == true
+                                        ? pickupActivity.WaitingForPassengers(vehicleComponent) : 0;
 
                                     // disregard bulk of carried items - we are not hauling anything...
-                                    if (vehicleComponent.Passengers.Count + vehicleComponent.WaitingForPassengers < ((VehicleContainerType)vehicle.EntityType.ContainerType).MaxPassengers
+                                    // NEW: occupancy of an unseen vehicle is unknown; the driver checks capacity.
+                                    if (entityIntelligence.GetKnownData(vehicle.EntityID, out _) != EntityResult.SeenDirectly
+                                        || vehicleComponent.Passengers.Count + waiting < ((VehicleContainerType)vehicle.EntityType.ContainerType).MaxPassengers
                                         /* (Point)message.OtherInfo == parentGoal.Destination */)
                                     {
                                         // Pick me up:
@@ -861,7 +883,8 @@ namespace UWGame.SimSide.AI.Goals
                                 return true;
                             }
 
-                            if (vehicleEntity != null)
+                            // NEW: aircraft coordinate pickup through their own flight activity.
+                            if (vehicleEntity != null && vehicleEntity.Vehicle.Aircraft == null)
                             {
                                 int? dropOffPointIndex;
                                 // see if it makes sense to pick up this passenger:
@@ -873,15 +896,13 @@ namespace UWGame.SimSide.AI.Goals
                                     int rendezvousIndex;
                                     FindPassengerRendezvousPoint(((FromTo)message.OtherInfo).From, out rendezvousIndex);
 
-                                    message.Sender.SendMessage(
-                                                    new Message(entity, Message.MessageTypes.GoToRendezvousPoint, WaypointPath[rendezvousIndex].Location));
-
-                                    VehicleContainer vehicleComponent = vehicleEntity.Vehicle;
-
-                                    vehicleComponent.PassengerItinerary.Add(
-                                        new Passenger(WaypointPath[rendezvousIndex].Number, WaypointPath[dropOffPointIndex.Value].Number, ((FromTo)message.OtherInfo).To, message.Sender));
-
-                                    vehicleComponent.WaitingForPassengers++;
+                                    // NEW: ground pickup remains WIP and is untested in gameplay.
+                                    GroundVehiclePassengerPickupActivity activity = GroundVehiclePassengerPickupActivity.GetOrCreate(entity, vehicleEntity.EntityID);
+                                    Passenger pickup = new Passenger(WaypointPath[rendezvousIndex].Number,
+                                        WaypointPath[dropOffPointIndex.Value].Number, ((FromTo)message.OtherInfo).To, message.Sender);
+                                    if (activity.Schedule(pickup) && !message.Sender.SendMessage(
+                                        new Message(entity, Message.MessageTypes.GoToRendezvousPoint, WaypointPath[rendezvousIndex].Location)))
+                                        activity.Reject(pickup);
 
                                 }
                             }
@@ -899,10 +920,8 @@ namespace UWGame.SimSide.AI.Goals
 
                             if (vehicleEntity != null)
                             {
-                                    VehicleContainer vehicleComponent = vehicleEntity.Vehicle;
-
                                 Vector3 positionToStandAt;
-                                vehicleComponent.GetRendezvousPoint((Vector3)message.OtherInfo, entity.PlaySiteLocation, out positionToStandAt);
+                                VehicleContainer.GetRendezvousPoint((Vector3)message.OtherInfo, entity.PlaySiteLocation, out positionToStandAt);
 
                                 if (positionToStandAt != entity.Location)
                                 {

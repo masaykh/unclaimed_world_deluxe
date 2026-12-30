@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using UWGame.SimSide.AI.Goals;
+using UWGame.SimSide.AI.Activities;
 using UWGame.SimSide.Entities;
 using UWGame.SimSide.Entities.Body;
 using UWGame.SimSide.Entities.Containers.Components;
@@ -104,6 +105,8 @@ public static class AircraftCrash
             locomotor.VTOLLocomotor.VerticalSpeed = 0f; // the flight goals' climb is not the fall's
         }
         locomotor.BallisticLocomotor.Drop(velocity, GameData.Instance.Constants.AircraftCrash.FallGravity);
+        // NEW: the planned ride ends immediately, including when its pilot dies before impact.
+        PassengerPickupActivity.ForDriver(aircraft.Vehicle?.DrivenBy, aircraft.EntityID)?.End();
         The.Client?.LogAircraftCrashing(aircraft); // NEW
         return true;
     }
@@ -118,8 +121,7 @@ public static class AircraftCrash
         }
 
         // the pilot's own goals have failed already, so tell the others before he joins them
-        vehicle.PassengerItinerary.Clear();
-        vehicle.WaitingForPassengers = 0;
+        PassengerPickupActivity.ForDriver(vehicle.DrivenBy, aircraft.EntityID)?.End();
         foreach (Entity passenger in vehicle.Passengers.ToArray())
         {
             passenger.SendMessage(new Message(vehicle.DrivenBy, Message.MessageTypes.RideCrashed, null));

@@ -255,12 +255,12 @@ public sealed class PilotlessAircraftFallsTests
             GameData.Instance.AllTriggerTypes[trigger] = new TriggerType { KeyName = trigger };
         try
         {
+            PassengerOrCargoSlot.CreateLookupCollection();
             vehicle.Parent = skimmer;
             var seat = new PassengerOrCargoSlot(vehicle) { PassengerSlot = new PassengerSlot(), DriversSlot = new DriversSlot() };
             seat.DriversSlot.Driver = pilot;
             vehicle.Slots = new() { seat };
             vehicle.Passengers = new();
-            vehicle.PassengerItinerary = new();
             typeof(Entity).GetField("attachedTriggers", AnyInstance)!.SetValue(pilot, new List<Trigger>());
 
             AircraftCrash.Stopped(skimmer);

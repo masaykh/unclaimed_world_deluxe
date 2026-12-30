@@ -141,9 +141,11 @@ public class PlaceGameEntities
 		TradeArrivalTest,
 		// NEW: break a non-critical part and then a motor in flight.
 		AircraftPartFailureDuringLandingTest,
-        AircraftPartFailureTest,
-        AircraftPartFailureWithPassengerTest
-    }
+		AircraftPartFailureTest,
+		AircraftPartFailureWithPassengerTest,
+		// NEW: two prospective passengers on a shared aircraft trip.
+		AircraftSharedPickupTest
+	}
 
 	private static Dictionary<DebugScenarios, Tuple<StartDebugScenarioParams, LoadDebugScenario>> loadScenarioFunctions;
 
@@ -176,6 +178,7 @@ public class PlaceGameEntities
 		AddScenario(DebugScenarios.LightingTest, "d Mezzomap MLo", LightingTest);
 		AddScenario(DebugScenarios.AircraftCrashTest, "9 Milestone Build" /*"d Mezzomap MLo"*/, AircraftCrashTest);
 		AddScenario(DebugScenarios.AircraftPassengerTest, "9 Milestone Build", AircraftPassengerTest);
+		AddScenario(DebugScenarios.AircraftSharedPickupTest, "9 Milestone Build", AircraftSharedPickupTest);
 		AddScenario(DebugScenarios.AircraftHaulingTest, "9 Milestone Build", AircraftHaulingTest);
 		AddScenario(DebugScenarios.AircraftPartFailureDuringLandingTest, "9 Milestone Build", AircraftPartFailureDuringLandingTest);
         AddScenario(DebugScenarios.AircraftPartFailureTest, "9 Milestone Build", AircraftPartFailureTest);
@@ -3909,6 +3912,42 @@ public class PlaceGameEntities
             EntityGroupID = (long)owner,
             ZoneCommand = new ZoneCommand(new List<TilePos> { new TilePos(passengerDestination.X, passengerDestination.Y) }, passengerDestination)
         });
+    }
+
+    // NEW: stagger three nearby scouting jobs to offer two people a ride on the same flight.
+    public static void AircraftSharedPickupTest()
+    {
+        The.MapUI.ZoomToMapPosition(5, 2);
+        Expedition expedition = new Expedition(The.Sim.PlaySite.PlayerAllegiance, "Start", "Start", MapManager.TileToWorldPos(new Point(5, 5)));
+        PlacePerson("Ward", "Conlan", Reproduction.Male, new Point(5, 7), Color.White, 52f, noSkills: false, "blue1", expedition);
+        PlacePerson("Ines", "Conlan", Reproduction.Female, new Point(2, 7), Color.White, 38f, noSkills: false, "blue1", expedition);
+        PlacePerson("Tomas", "Ahlberg", Reproduction.Male, new Point(9, 7), Color.White, 29f, noSkills: false, "blue1", expedition);
+        AddFinishedStructure("structure:sensor", new Point(5, 10), expedition);
+        AddFinishedStructure("structure:sensor", new Point(5, 18), expedition);
+        AddFinishedStructure("structure:sensor", new Point(5, 28), expedition);
+        AddFinishedStructure("structure:sensor", new Point(5, 38), expedition);
+        Entity skimmer = AddColonyVehicle(new Entity(GameData.Instance.AllEntityTypes["entity:skimmer"]), new Point(5, 8));
+        skimmer.SetRotationAndDir(MathHelper.PiOver2);
+        QueueSharedPickupOrders(expedition.OwnedEntities.ID, The.Map.mapTileHeight);
+    }
+
+    private static void QueueSharedPickupOrders(EntityGroupID owner, int mapHeight)
+    {
+        Point destination = new Point(5, mapHeight / 3);
+        Point firstPassenger = new Point(destination.X + 5, destination.Y - 8);
+        Point secondPassenger = new Point(destination.X + 3, destination.Y - 6);
+        QueueDebugScenarioCommand(0, CreatePickupScout(owner, destination));
+        QueueDebugScenarioCommand(4, CreatePickupScout(owner, firstPassenger));
+        QueueDebugScenarioCommand(5, CreatePickupScout(owner, secondPassenger));
+    }
+
+    private static Scout CreatePickupScout(EntityGroupID owner, Point destination)
+    {
+        return new Scout
+        {
+            EntityGroupID = (long)owner,
+            ZoneCommand = new ZoneCommand(new List<TilePos> { new TilePos(destination.X, destination.Y) }, destination)
+        };
     }
 
     private static CreateStockpile CreateStockpile(EntityGroupID owner, Point start)

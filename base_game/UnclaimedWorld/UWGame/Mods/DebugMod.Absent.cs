@@ -80,6 +80,11 @@ public static class DebugMod
     {
     }
 
+    /// <summary>Draws no additional ranges without the mod.</summary>
+    public static void DrawTriggerRanges(UWGame.ClientSide.MapClient map)
+    {
+    }
+
     /// <summary>Always false: there is no credits key, as the retail game had none.</summary>
     public const bool CreditsKeyActive = false;
 

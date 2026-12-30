@@ -13,9 +13,11 @@ using UWGame.SimSide.Vehicles;
 namespace UnclaimedWorld.Test;
 
 [TestClass]
+[DoNotParallelize]
 public sealed class AircraftPassengerRideTests
 {
-    private static readonly MethodInfo Evaluate = typeof(GoalTakeoff).GetMethod("IsAircraftRideWorthwhile", BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo Evaluate = typeof(GoalTakeoff).Assembly.GetType("UWGame.SimSide.AI.Activities.AircraftPassengerPickupActivity")!
+        .GetMethod("IsRideWorthwhile", BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly Vector3 Start = new(32, 32, 0);
     private static readonly Vector3 Rendezvous = new(64, 32, 0);
     private static readonly Vector3 Entry = new(80, 32, 0);
@@ -130,21 +132,30 @@ public sealed class AircraftPassengerRideTests
         var rider = (Entity)RuntimeHelpers.GetUninitializedObject(typeof(Entity));
         rider.Components = new();
         var absent = (Entity)RuntimeHelpers.GetUninitializedObject(typeof(Entity));
-        var groundRider = (Entity)RuntimeHelpers.GetUninitializedObject(typeof(Entity));
+        var aircraft = (Entity)RuntimeHelpers.GetUninitializedObject(typeof(Entity));
+        Entity.CreateLookupCollection();
+        typeof(Entity).GetField("id", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(aircraft, (EntityID)8701);
+        LookUp<Entity, EntityID>.Add(aircraft.EntityID, aircraft);
+        aircraft.Contains = vehicle;
+        vehicle.Parent = aircraft;
+        vehicle.DrivenBy = pilot;
         var aircraftTrip = new Passenger(null, 0, Destination, rider);
         var absentTrip = new Passenger(null, 0, Destination, absent);
-        var groundTrip = new Passenger(1, 2, Destination, groundRider);
-        vehicle.Passengers = new List<Entity> { rider, groundRider };
-        vehicle.PassengerItinerary = new List<Passenger> { aircraftTrip, absentTrip, groundTrip };
+        vehicle.Passengers = new List<Entity> { rider };
+        var activity = PassengerPickupTestHelpers.CreateAircraft(pilot, aircraft);
+        var itinerary = PassengerPickupTestHelpers.Itinerary(activity);
+        itinerary.AddRange(new[] { aircraftTrip, absentTrip });
         typeof(Goal).GetField("entity")!.SetValue(goal, pilot);
+        goal.Aircraft = aircraft;
         typeof(GoalLand).GetField("vehicleComponent", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(goal, vehicle);
         var destinationField = typeof(GoalLand).GetField("passengerDestination", BindingFlags.NonPublic | BindingFlags.Instance)!;
         var release = typeof(GoalLand).GetMethod("ReleaseAircraftPassengers", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
         release.Invoke(goal, null);
-        Assert.HasCount(3, vehicle.PassengerItinerary);
+        Assert.HasCount(2, itinerary);
         destinationField.SetValue(goal, new Point(10, 10));
         release.Invoke(goal, null);
-        CollectionAssert.AreEqual(new[] { absentTrip, groundTrip }, vehicle.PassengerItinerary);
+        CollectionAssert.AreEqual(new[] { absentTrip }, itinerary);
+        aircraft.RemoveIDEntry();
     }
 }

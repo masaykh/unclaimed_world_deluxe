@@ -99,11 +99,12 @@ public sealed class VehicleAnimationRequestTests
         var vehicle = (VehicleContainer)RuntimeHelpers.GetUninitializedObject(typeof(VehicleContainer));
         vehicle.Aircraft = new Aircraft();
         vehicle.Passengers = new List<Entity>();
-        vehicle.PassengerItinerary = new List<Passenger>();
+        vehicle.Parent = skimmer;
         skimmer.Contains = vehicle;
         pilot = NewEntity(9502);
         typeof(Entity).GetField("containedBy", AnyInstance)!.SetValue(pilot, (EntityID?)skimmer.EntityID);
         vehicle.DrivenBy = pilot;
+        PassengerPickupTestHelpers.SetUpKnowledge(pilot, skimmer);
     }
 
     [TestCleanup]
@@ -152,6 +153,7 @@ public sealed class VehicleAnimationRequestTests
         Assert.AreEqual(1, triggers.Count);
         Assert.AreSame(GameData.Instance.AllTriggerTypes["drivenVehicle"], triggers[0].TriggerType);
         Assert.IsTrue(triggers[0].TriggerType.IsDrivenVehicle);
+        Assert.AreEqual(320f, (float)typeof(Trigger).GetField("range", AnyInstance)!.GetValue(triggers[0])!, 0.001f);
         Assert.AreSame(triggers[0], LookUp<Trigger, TriggerID>.FindByID(triggers[0].ID));
         var updater = LookUpSleepyUpdater<Trigger>.FindByID(triggers[0].SleepyUpdater);
         Assert.IsNotNull(updater);
@@ -169,43 +171,120 @@ public sealed class VehicleAnimationRequestTests
     }
 
     [TestMethod]
-    public void LatePickupClosesPassengerCanopyAfterBoardingAndBeforeTakeoff()
+    public void PreBoardingAnnouncementAttachesLongerAircraftTrigger()
     {
-        var goal = StartTakeoff();
+        var goal = (GoalMoveToPosition)RuntimeHelpers.GetUninitializedObject(typeof(GoalMoveToPosition));
+        goal.entity = pilot;
+        typeof(GoalMoveToPosition).GetMethod("AnnouncePickup", AnyInstance)!.Invoke(goal, new object[] { skimmer });
+
+        var triggers = (List<Trigger>)typeof(Entity).GetField("attachedTriggers", AnyInstance)!.GetValue(pilot)!;
+        Assert.HasCount(1, triggers);
+        Assert.AreEqual(320f, (float)typeof(Trigger).GetField("range", AnyInstance)!.GetValue(triggers[0])!, 0.001f);
+        Assert.AreEqual(Tuple.Create(skimmer.EntityID, pilot.EntityID), triggers[0].messageInfo);
+        // Owned by the pilot, but centred where he knows the aircraft to be.
+        Assert.AreSame(pilot, triggers[0].Parent);
+        Assert.AreEqual(new Vector3(100f, 100f, 0f),
+            (Vector3?)typeof(Trigger).GetProperty("DebugLocation", AnyInstance)!.GetValue(triggers[0]));
+    }
+
+    [TestMethod]
+    public void AircraftPickupRangeScalesConfiguredVehicleRangeWithoutChangingGroundRange()
+    {
+        var type = GameData.Instance.AllTriggerTypes["drivenVehicle"];
+        type.Range = 250f;
+        var info = Tuple.Create(skimmer.EntityID, pilot.EntityID);
+        var factory = typeof(Trigger).GetMethod("CreateAircraftPickup", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var early = (Trigger)factory.Invoke(null, new object?[] { pilot, info, null })!;
+        var boarding = (Trigger)factory.Invoke(null, new object?[] { pilot, null, null })!;
+        var ground = new Trigger(pilot, null, type);
+        try
+        {
+            var range = typeof(Trigger).GetField("range", AnyInstance)!;
+            Assert.AreEqual(400f, (float)range.GetValue(early)!, 0.001f);
+            Assert.AreEqual(400f, (float)range.GetValue(boarding)!, 0.001f);
+            Assert.AreEqual(250f, (float)range.GetValue(ground)!, 0.001f);
+            Assert.AreEqual(250f, type.Range);
+            Assert.AreSame(info, early.messageInfo);
+        }
+        finally
+        {
+            early.RemoveIDEntry();
+            boarding.RemoveIDEntry();
+            ground.RemoveIDEntry();
+        }
+    }
+
+    [TestMethod]
+    public void ReservedPassengerIsQueuedBeforeTakeoffAnimation()
+    {
         var passenger = NewEntity(9503);
+        PassengerPickupTestHelpers.SetUpPassenger(passenger);
+        var goal = new GoalTakeoff(pilot, new Point(10, 10));
         try
         {
             var vehicle = skimmer.Vehicle;
-            var destination = new Vector3(150f, 200f, 0f);
-            typeof(GoalTakeoff).GetMethod("QueuePassengerPickup", AnyInstance)!
-                .Invoke(goal, new object[] { passenger, destination });
-            Assert.AreEqual(1, vehicle.WaitingForPassengers);
-            Assert.HasCount(1, vehicle.PassengerItinerary);
-            Assert.AreSame(passenger, vehicle.PassengerItinerary[0].Entity);
-            Assert.AreEqual(destination, vehicle.PassengerItinerary[0].Destination);
-            Assert.HasCount(3, goal.Subgoals);
-            goal.ProcessSubgoals(Seconds(3));
-            Assert.HasCount(0, skimmer.Renderable.ParallelAnimationConditions);
+            var activity = PassengerPickupTestHelpers.CreateAircraft(pilot, skimmer);
+            PassengerPickupTestHelpers.Itinerary(activity).Add(new Passenger(null, 0, new Vector3(150f, 200f, 0f), passenger));
+            activity.AddMember(passenger);
+            Assert.AreEqual(1, PassengerPickupTestHelpers.WaitingForPassengers(activity, vehicle));
 
+            goal.EnterIfNew();
+            goal.Process(Seconds(0));
+            Assert.HasCount(2, goal.Subgoals);
+            Assert.AreEqual("GoalWaitForPassenger", goal.Subgoals.Peek().GetType().Name);
+            Assert.AreSame(activity, PassengerPickupTestHelpers.GetActivity(pilot));
             vehicle.Passengers.Add(passenger);
+            goal.HandleMessage(new Message(passenger, Message.MessageTypes.OKImOn, null));
             goal.ProcessSubgoals(Seconds(0));
-            Assert.AreEqual(0, vehicle.WaitingForPassengers);
-            Assert.HasCount(0, skimmer.Renderable.ParallelAnimationConditions);
-            goal.ProcessSubgoals(Seconds(0));
-            var close = skimmer.Renderable.ParallelAnimationConditions.Single();
-            Assert.AreEqual(AnimAction.Containing, close.Action);
-            var expected = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Passenger);
-            Assert.AreEqual(expected.Bits, close.Modifiers.Bits);
-            Assert.AreEqual(3d, ((GoalWait)goal.Subgoals.Peek()).TimeLeftInSeconds);
-            Assert.AreEqual(Status.Active, goal.ProcessSubgoals(Seconds(2)));
-            Assert.HasCount(1, skimmer.Renderable.ParallelAnimationConditions);
-            Assert.AreEqual(Status.Completed, goal.ProcessSubgoals(Seconds(1)));
-            Assert.HasCount(0, skimmer.Renderable.ParallelAnimationConditions);
+            Assert.AreEqual(0, PassengerPickupTestHelpers.WaitingForPassengers(activity, vehicle));
+            Assert.HasCount(1, PassengerPickupTestHelpers.Itinerary(activity));
         }
         finally
         {
             goal.Terminate();
             passenger.RemoveIDEntry();
+        }
+    }
+
+    [DataTestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void WaitForOnePassengerDoesNotConsumeAnotherReservation(bool boarded)
+    {
+        var first = NewEntity(9503);
+        var second = NewEntity(9504);
+        PassengerPickupTestHelpers.SetUpPassenger(first);
+        PassengerPickupTestHelpers.SetUpPassenger(second);
+        try
+        {
+            var vehicle = skimmer.Vehicle;
+            var activity = PassengerPickupTestHelpers.CreateAircraft(pilot, skimmer);
+            var itinerary = PassengerPickupTestHelpers.Itinerary(activity);
+            itinerary.Add(new Passenger(null, 0, Vector3.Zero, first));
+            itinerary.Add(new Passenger(null, 0, Vector3.Zero, second));
+            activity.AddMember(first);
+            activity.AddMember(second);
+            if (boarded)
+                vehicle.Passengers.Add(first);
+            else
+                PassengerPickupTestHelpers.Call(activity, "RemovePassenger", first);
+
+            Type waitType = typeof(Goal).Assembly.GetType("UWGame.SimSide.AI.Goals.GoalWaitForPassenger")!;
+            var firstWait = (Goal)Activator.CreateInstance(waitType, pilot, (double?)12d, first)!;
+            Assert.AreEqual(Status.Completed, firstWait.Process(Seconds(0)));
+            Assert.AreEqual(1, PassengerPickupTestHelpers.WaitingForPassengers(activity, vehicle));
+            Assert.IsTrue(activity.Members.Contains(second));
+
+            var secondWait = (Goal)Activator.CreateInstance(waitType, pilot, (double?)12d, second)!;
+            Assert.AreEqual(Status.Active, secondWait.Process(Seconds(0)));
+            Assert.AreEqual(Status.Completed, secondWait.Process(Seconds(13)));
+            Assert.AreEqual(0, PassengerPickupTestHelpers.WaitingForPassengers(activity, vehicle));
+            Assert.IsFalse(activity.Members.Contains(second));
+        }
+        finally
+        {
+            first.RemoveIDEntry();
+            second.RemoveIDEntry();
         }
     }
 

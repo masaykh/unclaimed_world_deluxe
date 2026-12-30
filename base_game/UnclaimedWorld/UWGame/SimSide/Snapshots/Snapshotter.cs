@@ -86,9 +86,19 @@ public class Snapshotter
 		AircraftPassengerRoutes = 13u,
 		AircraftPassengerDropoff = 14u,
 		// NEW: locomotors persist the aircraft's ground slide.
-		SlidingLocomotor = 15u
-		// NEW: needed if GoalWait persists animation conditions it replaces on entry.
-		// GoalWaitOpposingConditions = 16u
+		SlidingLocomotor = 15u,
+		// NEW: vehicle containers persist their shared aircraft pickup activity.
+		AircraftPickupActivity = 16u,
+		// NEW: aircraft passenger itineraries are stored in the pickup activity.
+		AircraftPassengerItinerary = 17u,
+		// NEW: ground and aircraft pickup activities own their itineraries.
+		PassengerPickupActivities = 18u,
+		// NEW: drivers own pickup activities, rather than vehicles.
+		DriverPickupActivity = 19u,
+		// NEW: passengers reference their driver's pickup activity by driver ID.
+		PassengerPickupReference = 20u,
+		// BASE: activities have IDs for shared snapshot references.
+		ActivityReferences = 21u
 	}
 
 	public struct TypeInformation
@@ -121,6 +131,9 @@ public class Snapshotter
 	public Mode mode;
 
 	private Dictionary<Type, int> allSnapshottedISnapshots = new Dictionary<Type, int>();
+
+	// BASE: reset markers after a save, while still detecting duplicates within that save.
+	private readonly List<ISnapshot> savedInstances = new List<ISnapshot>();
 
 	private static LogPriority m_logPriority;
 
@@ -177,16 +190,25 @@ public class Snapshotter
 		m_reader = null;
 		snapshotting = true;
 		allSnapshottedISnapshots.Clear();
-		if (snapShotHeader)
+		try
 		{
-			DoISnapshot(header, verifyCompleteness);
+			if (snapShotHeader)
+			{
+				DoISnapshot(header, verifyCompleteness);
+			}
+			if (snapShotBody)
+			{
+				DoISnapshot(The.Sim, verifyCompleteness);
+			}
 		}
-		if (snapShotBody)
+		finally
 		{
-			DoISnapshot(The.Sim, verifyCompleteness);
+			foreach (ISnapshot saved in savedInstances)
+				saved.IsSnapshotted = false;
+			savedInstances.Clear();
+			snapshotting = false;
+			m_writer = null;
 		}
-		snapshotting = false;
-		m_writer = null;
 	}
 
 	public void Load(BinaryReader reader)
@@ -2032,7 +2054,18 @@ public class Snapshotter
 
 	public List<T> DoList<T>(List<T> list, bool verifyField = true)
 	{
-		GetStaticTypeInfo<T>(out var typeInfo);
+		return DoListElements(list, typeof(T), verifyField);
+	}
+
+	// BASE: preserve concrete types for lists whose declared element type is a concrete base class.
+	public List<T> DoPolymorphicList<T>(List<T> list, bool verifyField = true) where T : ISnapshot
+	{
+		return DoListElements(list, typeof(ISnapshot), verifyField);
+	}
+
+	private List<T> DoListElements<T>(List<T> list, Type elementType, bool verifyField)
+	{
+		GetStaticTypeInfo(elementType, out var typeInfo);
 		Type typeFromHandle = typeof(List<T>);
 		string name = typeFromHandle.Name;
 		if (verifyField)
@@ -2825,6 +2858,15 @@ public class Snapshotter
 		return true;
 	}
 
+	// NEW: obsolete optional objects may be absent, but their old payloads are unsupported.
+	internal void RejectObsoleteSnapshot(string message)
+	{
+		if (mode != Mode.Load)
+			throw new InvalidOperationException("Obsolete snapshots can only be read while loading.");
+		if (m_reader.ReadString() != "null")
+			throw new InvalidOperationException(message);
+	}
+
 	public ISnapshot DoISnapshot<T>(T snap, bool verifyField = true) where T : ISnapshot
 	{
 		Type typeFromHandle = typeof(T);
@@ -2879,7 +2921,12 @@ public class Snapshotter
 				instanceToSnapshot.DoVersion(this);
 				snapshot = instanceToSnapshot.DoSnapshot(this);
 				instanceToSnapshot.IsSnapshotted = true;
-				snapshot.IsSnapshotted = true;
+				savedInstances.Add(instanceToSnapshot);
+				if (snapshot != instanceToSnapshot)
+				{
+					snapshot.IsSnapshotted = true;
+					savedInstances.Add(snapshot);
+				}
 				RegisterSnapshottedISnapshot(snapshot, dynamicType ?? staticOrDynamicType);
 			}
 			EndVerifyISnapshot();

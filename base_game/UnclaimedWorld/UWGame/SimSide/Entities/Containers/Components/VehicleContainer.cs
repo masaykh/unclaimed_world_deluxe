@@ -62,17 +62,11 @@ namespace UWGame.SimSide.Entities.Containers.Components
         public Aircraft Aircraft;
 
         public List<Entity> Passengers = new List<Entity>();
-        public List<Passenger> PassengerItinerary = new List<Passenger>();
         private EntityID drivenByID;
         private List<EntityID> snapshotPassengers;
 
         public float CargoCapacityTakenUpByPassengers;
         public List<PassengerOrCargoSlot> Slots = new List<PassengerOrCargoSlot>();
-
-        /// <summary>
-        /// Used when we are accepting passengers and waiting for the passengers to take their seat.
-        /// </summary>
-        public int WaitingForPassengers = 0;
 
         ItemStorage storage;
 
@@ -328,45 +322,6 @@ namespace UWGame.SimSide.Entities.Containers.Components
             return StorageCompartment.NormalStorage;
         }
 
-        public void TellPassengerToGetOff(Entity sendingEntity, Passenger passenger)
-        {
-            passenger.Entity.SendMessage(new Message(sendingEntity, Message.MessageTypes.GetOff, null));
-            if (PassengerItinerary.Contains(passenger))
-            {
-                PassengerItinerary.Remove(passenger);
-            }
-        }
-
-        public void TellPassengerToGetOff(Entity sendingEntity, Entity passenger)
-        {
-            passenger.SendMessage(new Message(sendingEntity, Message.MessageTypes.GetOff, null));
-
-            int passengerToRemove = -1;
-            for (int i = 0; i < PassengerItinerary.Count; i++)
-            {
-                if (PassengerItinerary[i].Entity == passenger)
-                {
-                    passengerToRemove = i;
-                    break;
-                }
-            }
-            if (passengerToRemove != -1)
-            {
-                PassengerItinerary.RemoveAt(passengerToRemove);
-            }
-        }
-
-        /// <summary>
-        /// NEW (issue #49): forget the aircraft riders who never boarded, when the pilot is done with
-        /// the aircraft or gave it up. A leftover entry also kept that rider off its later flights.
-        /// </summary>
-        public void CancelPendingPickups()
-        {
-            PassengerItinerary.RemoveAll(passenger => !passenger.RendezvousWaypointNumber.HasValue
-                && !Passengers.Contains(passenger.Entity));
-            WaitingForPassengers = 0;
-        }
-
         private void RecalculateCargoCapacity()
         {
             CargoCapacityTakenUpByPassengers = 0f;
@@ -471,7 +426,7 @@ namespace UWGame.SimSide.Entities.Containers.Components
             return null;
         }
 
-        public void GetRendezvousPoint(Vector3 vehicleLocation, Vector3 entityLocation, out Vector3 rendezvousLocation)
+        public static void GetRendezvousPoint(Vector3 vehicleLocation, Vector3 entityLocation, out Vector3 rendezvousLocation)
         {
             Common.GetLocationAtDistance(vehicleLocation, entityLocation, 60f, out rendezvousLocation);
         }
@@ -1476,7 +1431,7 @@ namespace UWGame.SimSide.Entities.Containers.Components
         {
             base.DoVersion(sn); // each class in the class hierarchy snapshots and maintains their own version.
 
-            version = sn.DoVersion(Snapshotter.Version.VehicleSeatState); // increase this number and make sure to add repair code in DoSnapshot to bring older versions up to this new version!
+            version = sn.DoVersion(Snapshotter.Version.DriverPickupActivity);
             return version;
         }
 
@@ -1494,13 +1449,28 @@ namespace UWGame.SimSide.Entities.Containers.Components
             }
             drivenByID = sn.DoEntityID(drivenByID);
             snapshotPassengers = sn.DoList(snapshotPassengers);
-            PassengerItinerary = sn.DoList(PassengerItinerary);
+            // NEW: pickup activities are no longer serialized with vehicles.
+            if (version < Snapshotter.Version.DriverPickupActivity)
+            {
+                if (version >= Snapshotter.Version.PassengerPickupActivities)
+                {
+                    sn.RejectObsoleteSnapshot("Vehicle-owned pickup activities from older saves are not supported.");
+                }
+                else
+                {
+                    List<Passenger> oldItinerary = sn.DoList<Passenger>(null, false);
+                    if (oldItinerary != null && oldItinerary.Count > 0)
+                        throw new InvalidOperationException("Vehicle passenger itineraries from older saves are not supported.");
+                    if (version >= Snapshotter.Version.AircraftPickupActivity)
+                        sn.RejectObsoleteSnapshot("Vehicle-owned pickup activities from older saves are not supported.");
+                }
+            }
             // BASE: restore orientation as well as writing it, including an aircraft's crash tilt.
             Pitch = sn.DoFloat(Pitch);
             Roll = sn.DoFloat(Roll);
             Slots = sn.DoList(Slots);
-            // BASE: restored as well as written; a loaded pilot took off without the riders he had accepted.
-            WaitingForPassengers = sn.DoInt32(WaitingForPassengers);
+            // NEW: retain the old snapshot slot; waiting riders now belong to the activity.
+            sn.DoInt32(0, false);
 
             this.storage = (ItemStorage)sn.DoISnapshot(storage);
             this.replenishItems = (ReplenishItems)sn.DoISnapshot(replenishItems);
@@ -1524,14 +1494,6 @@ namespace UWGame.SimSide.Entities.Containers.Components
                 .Select(Entity.FindByID)
                 .Where(passenger => passenger != null)
                 .ToList() ?? new List<Entity>();
-
-            if (PassengerItinerary != null)
-            {
-                foreach (Passenger passenger in PassengerItinerary)
-                {
-                    passenger.LoadPostProcess(sn);
-                }
-            }
 
             if (Slots != null)
             {

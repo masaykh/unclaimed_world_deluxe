@@ -477,6 +477,9 @@ namespace UWGame.SimSide.Entities
 
             DestroyJobs();
 
+            // BASE: activities owned by this group must not remain in the ID lookup.
+            foreach (Activity activity in activities.ToArray())
+                activity.Remove();
             LookUp<EntityGroup, EntityGroupID>.Remove(this);
         }
 
@@ -2405,8 +2408,9 @@ namespace UWGame.SimSide.Entities
 
             this.allEntities = sn.DoDictionary(allEntities);
             this.AllEntities = sn.DoMultiMap(AllEntities);
-            this.activities = sn.DoList(activities);
-            this.AmmoItems = sn.DoDictionary(AmmoItems);        
+            // BASE: activities have different concrete types.
+            this.activities = sn.DoPolymorphicList(activities);
+            this.AmmoItems = sn.DoDictionary(AmmoItems);
             this.food = sn.DoMultiMap(food);
             this.foodIsDirty = sn.DoBool(foodIsDirty);
             this.items = sn.DoMultiMap(items);
@@ -2555,7 +2559,17 @@ namespace UWGame.SimSide.Entities
         {
             sn.RegisterLoadPostProcessCall(this);
 
-            ThreatJobs = snapshotThreatJobs.Select(j => LookUp<Job, JobID>.FindByID(j)).ToList(); 
+            // BASE: restore list ownership as well as entity references for each loaded activity.
+            if (activities != null)
+            {
+                foreach (Activity activity in activities)
+                {
+                    activity.RestoreOwner(activities);
+                    activity.LoadPostProcess(sn);
+                }
+            }
+
+            ThreatJobs = snapshotThreatJobs.Select(j => LookUp<Job, JobID>.FindByID(j)).ToList();
                      
 
             AssetThreatJobs = snapshotAssetThreatJobs.Select(j => LookUp<Job, JobID>.FindByID(j)).ToList();

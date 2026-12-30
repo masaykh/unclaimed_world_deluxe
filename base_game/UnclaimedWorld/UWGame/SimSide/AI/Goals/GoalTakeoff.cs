@@ -11,6 +11,7 @@ using UWGame.SimSide.Entities.Containers;
 using UWGame.SimSide.Entities.Containers.Components;//TODO DECOUPLE
 using UWGame.SimSide.Maps;
 using UWGame.SimSide.Systems.Triggers;
+using UWGame.SimSide.AI.Activities;
 using Xclna.Xna.Animation;
 namespace UWGame.SimSide.AI.Goals
 {
@@ -151,137 +152,22 @@ namespace UWGame.SimSide.AI.Goals
                 return true;
             }
 
-            if (TryAcceptPassenger(Aircraft, message, null))
+            AircraftPassengerPickupActivity activity = AircraftPassengerPickupActivity.GetOrCreate(entity, Aircraft.EntityID, plannedDestination.Value);
+            activity.BeginBoarding(); // NEW: this request is handled during boarding.
+            if (activity.TryAccept(message, null))
             {
-                AddSubgoal(new GoalWaitForPassenger(entity, PassengerWaitSeconds, message.Sender));
+                AddSubgoal(new GoalWaitForPassenger(entity, AircraftPassengerPickupActivity.PassengerWaitSeconds, message.Sender));
+                // BASE: close the passenger canopy after a pickup accepted during takeoff.
+                AddSubgoal(new GoalWait(entity, new List<AnimConditions>
+                {
+                    new AnimConditions
+                    {
+                        Action = AnimAction.Containing,
+                        Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Passenger)
+                    }
+                }, 3d, animationTargetEntity: Aircraft));
             }
             return true;
-        }
-
-        /// <summary>
-        /// NEW (issue #49): a ride request while the pilot is still walking to the aircraft and this
-        /// goal is queued. Activate adds the wait for whoever is accepted here.
-        /// </summary>
-        public void HandlePickMeUpBeforeBoarding(Entity acquiredAircraft, Message message)
-        {
-            PassengerOrCargoSlot driversSlot = acquiredAircraft.Vehicle?.GetFreeDriversSlot();
-            RegionMap footMap = GoalEvaluator.GetRegionMapAndStanceForEvaluator(entity, null, out _);
-            if (!plannedDestination.HasValue || driversSlot == null || footMap == null)
-            {
-                return;
-            }
-            driversSlot.GetEntryPoints(out Vector3 entry, out _);
-            float distance = 0f;
-            if (footMap.GetDistance(entity, MapManager.WorldPosToSubtile(entity.AccessPoint.Value), MapManager.WorldPosToSubtile(entry),
-                ref distance, false, null, false) == RegionMap.Result.OK)
-            {
-                TryAcceptPassenger(acquiredAircraft, message,
-                    GoalEvaluator.GetEvaluatorTimeCostOfDistance(entity, distance) + PilotBoardingSeconds);
-            }
-        }
-
-        /// <param name="pilotSeconds">until the pilot is seated; null when he already is.</param>
-        private bool TryAcceptPassenger(Entity aircraft, Message message, double? pilotSeconds)
-        {
-            VehicleContainer vehicleComponent = aircraft.Vehicle;
-            FromTo request = (FromTo)message.OtherInfo;
-            if (vehicleComponent.Passengers.Count + vehicleComponent.WaitingForPassengers
-                >= ((VehicleContainerType)aircraft.EntityType.ContainerType).MaxPassengers)
-            {
-                return false;
-            }
-
-            foreach (Passenger scheduledPassenger in vehicleComponent.PassengerItinerary)
-            {
-                if (scheduledPassenger != null && scheduledPassenger.Entity == message.Sender)
-                {
-                    return false;
-                }
-            }
-
-            // NEW: judge the trip from the passenger's perspective, including both walking legs.
-            PassengerOrCargoSlot seat = vehicleComponent.GetPlaceForNewPassenger();
-            if (seat == null)
-            {
-                return false;
-            }
-            seat.GetEntryPoints(out Vector3 entry, out _);
-            vehicleComponent.GetRendezvousPoint(aircraft.PlaySiteLocation, request.From, out Vector3 rendezvous);
-            Vector3 landing = StoppingSpot.TryGetReserved(entity, aircraft, out Vector3 reserved)
-                ? reserved : MapManager.TileToWorldPos(plannedDestination.Value);
-            Entity passenger = message.Sender;
-            RegionMap footMap = GoalEvaluator.GetRegionMapAndStanceForEvaluator(passenger, null, out var stance);
-            if (footMap == null || !The.Map.TileIsOnMap(MapManager.WorldPosToTile(rendezvous))
-                || !The.Map.TileIsOnMap(MapManager.WorldPosToTile(entry))
-                || !GoalEvaluator.WorkSiteIsSafe(passenger, rendezvous, stance)
-                || !GoalEvaluator.WorkSiteIsSafe(passenger, entry, stance)
-                || !GoalEvaluator.WorkSiteIsSafe(passenger, landing, stance)
-                || !GoalEvaluator.WorkSiteIsSafe(passenger, request.To, stance)
-                || !IsAircraftRideWorthwhile(footMap, passenger, request.From, rendezvous, entry, landing, request.To,
-                    GoalEvaluator.GetEvaluatorTimeCostOfDistance(passenger, 1f),
-                    EvaluateHaulingJobs.EstimateAirTime(aircraft, landing, aircraft.PlaySiteLocation)
-                        + GameData.Instance.AIConstants.EvaluatorTimePenaltyForUsingVehicles, pilotSeconds))
-            {
-                return false;
-            }
-
-            // BASE: send the vehicle position before the wait can activate; GoalFollowPath computes the offset.
-            passenger.SendMessage(new Message(entity, Message.MessageTypes.GoToRendezvousPoint, Aircraft.PlaySiteLocation));
-            QueuePassengerPickup(passenger, request.To);
-            return true;
-        }
-
-        private void QueuePassengerPickup(Entity passenger, Vector3 destination)
-        {
-            vehicleComponent.PassengerItinerary.Add(new Passenger(null, 0, destination, passenger));
-            vehicleComponent.WaitingForPassengers++;
-            AddSubgoal(new GoalWaitForPassenger(entity, 12, passenger));
-            // BASE: close the passenger canopy after a pickup accepted during takeoff.
-            AddSubgoal(new GoalWait(entity, new List<AnimConditions>
-            {
-                new AnimConditions
-                {
-                    Action = AnimAction.Containing,
-                    Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Passenger)
-                }
-            }, 3d, animationTargetEntity: Aircraft));
-        }
-
-        // NEW: the passenger must save more time than the pilot's estimated pickup delay.
-        private const double PassengerPickupDelaySeconds = 5d;
-
-        // The longest the seated pilot waits for each passenger.
-        private const double PassengerWaitSeconds = 12d;
-
-        // The canopy wait in GoalEnterVehicleAsDriver.
-        private const double PilotBoardingSeconds = 3d;
-
-        private static bool IsAircraftRideWorthwhile(RegionMap footMap, Entity passenger, Vector3 start,
-            Vector3 rendezvous, Vector3 entry, Vector3 landing, Vector3 destination,
-            double walkingSecondsPerPixel, double flightSeconds, double? pilotSeconds)
-        {
-            float direct = 0f, toRendezvous = 0f, toEntry = 0f, onward = 0f;
-            if (footMap.GetDistance(passenger, MapManager.WorldPosToSubtile(start), MapManager.WorldPosToSubtile(destination), ref direct, false, null, false) != RegionMap.Result.OK
-                || footMap.GetDistance(passenger, MapManager.WorldPosToSubtile(start), MapManager.WorldPosToSubtile(rendezvous), ref toRendezvous, false, null, false) != RegionMap.Result.OK
-                || footMap.GetDistance(passenger, MapManager.WorldPosToSubtile(rendezvous), MapManager.WorldPosToSubtile(entry), ref toEntry, false, null, false) != RegionMap.Result.OK
-                || footMap.GetDistance(passenger, MapManager.WorldPosToSubtile(landing), MapManager.WorldPosToSubtile(destination), ref onward, false, null, false) != RegionMap.Result.OK)
-            {
-                // A not-yet-ready map is retried on the next driven-vehicle trigger.
-                return false;
-            }
-            double secondsToBoard = (toRendezvous + toEntry) * walkingSecondsPerPixel;
-            if (pilotSeconds.HasValue)
-            {
-                // NEW (issue #49): both are still walking. The pilot leaves without a rider who is too
-                // far behind him, and a rider who is there first waits for the pilot.
-                if (secondsToBoard > pilotSeconds.Value + PassengerWaitSeconds)
-                {
-                    return false;
-                }
-                secondsToBoard = Math.Max(secondsToBoard, pilotSeconds.Value);
-            }
-            return secondsToBoard + onward * walkingSecondsPerPixel + flightSeconds + PassengerPickupDelaySeconds
-                < direct * walkingSecondsPerPixel;
         }
 
         protected override void Activate()
@@ -353,22 +239,21 @@ namespace UWGame.SimSide.AI.Goals
                 return;
             }
 
-            // BASE: a pilot already in the aircraft may not have a driven-vehicle trigger.
-            entity.AttachTrigger(new Trigger(entity, null, GameData.Instance.AllTriggerTypes["drivenVehicle"]));
+            // NEW: a pilot already seated also gets the longer aircraft pickup trigger.
+            entity.AttachTrigger(Trigger.CreateAircraftPickup(entity));
+
+            // NEW: continue the same pickup activity when the pilot reaches the aircraft.
+            AircraftPassengerPickupActivity activity = plannedDestination.HasValue
+                ? AircraftPassengerPickupActivity.GetOrCreate(entity, Aircraft.EntityID, plannedDestination.Value) : null;
+            activity?.BeginBoarding();
 
             // BASE: wait for passengers reserved to board before starting the engines.
-            int passengersToWaitFor = vehicleComponent.WaitingForPassengers;
-            foreach (Passenger passenger in vehicleComponent.PassengerItinerary)
+            if (activity != null)
             {
-                if (passengersToWaitFor == 0)
+                foreach (Passenger passenger in activity.PassengerItinerary)
                 {
-                    break;
-                }
-
-                if (passenger != null && passenger.Entity != null && !vehicleComponent.Passengers.Contains(passenger.Entity))
-                {
-                    AddSubgoal(new GoalWaitForPassenger(entity, PassengerWaitSeconds, passenger.Entity));
-                    passengersToWaitFor--;
+                    if (passenger != null && passenger.Entity != null && activity.IsPending(passenger.Entity, vehicleComponent))
+                        AddSubgoal(new GoalWaitForPassenger(entity, AircraftPassengerPickupActivity.PassengerWaitSeconds, passenger.Entity));
                 }
             }
 
@@ -565,6 +450,10 @@ namespace UWGame.SimSide.AI.Goals
         // BASE: clear airborne intent, including on interruption.
         public override void Deactivate()
         {
+            // NEW: stop waiting at takeoff or interruption, but retain boarded riders until drop-off.
+            if (entityIntelligence.PickupActivity is AircraftPassengerPickupActivity activity
+                && Aircraft != null && activity.IsVehicle(Aircraft.EntityID))
+                activity.CancelPendingPickups();
             if (Aircraft?.Renderable != null)
                 Aircraft.Renderable.RemoveParallelAnimationCondition(GoalFlyToPosition.AirborneAnimationCondition());
             base.Deactivate();

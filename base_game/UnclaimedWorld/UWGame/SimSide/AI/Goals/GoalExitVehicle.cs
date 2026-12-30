@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Text;
 using UWGame.ClientSide;
 using UWGame.ClientSide.Renderables;
+using UWGame.SimSide.AI.Activities;
 using UWGame.SimSide.Entities;
 using UWGame.SimSide.Snapshots;//TODO DECOUPLE
 using UWGame.SimSide.Systems;
@@ -232,8 +233,12 @@ namespace UWGame.SimSide.AI.Goals
                         place.GetEntryPoints(out exitLocation, out seatLocation);
                         //vehicleComponent.GetEntryPoint(place, out exitLocation, out seatLocation); 
 
+                        // NEW: the passenger can leave independently of the driver's drop-off request.
+                        PassengerPickupActivity pickup = PassengerPickupActivity.ForDriver(vehicleComponent.DrivenBy, vehicleEntity.EntityID);
                         if (vehicleComponent.Remove(entity))
                         {
+                            if (!isDriving)
+                                pickup?.RemovePassenger(entity);
                             if (isDriving)
                             {
                                 entity.DeleteTriggerOfType(GameData.Instance.AllTriggerTypes["drivenVehicle"]);
@@ -273,7 +278,7 @@ namespace UWGame.SimSide.AI.Goals
                             for (int i = 0; i < vehicleComponent.Passengers.Count; i++)
                             {
 
-                                vehicleComponent.TellPassengerToGetOff(entity, vehicleComponent.Passengers[i]);
+                                PassengerPickupActivity.TellPassengerToGetOff(entity, vehicleEntity.EntityID, vehicleComponent.Passengers[i]);
 
                             }
                         }

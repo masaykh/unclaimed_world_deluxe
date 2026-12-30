@@ -29,6 +29,11 @@ public class Trigger : ISleepingUpdatable, IHasExposedProperties, ISnapshot, ILo
 
 	private Vector3? fixedLocation;
 
+	// BASE: expose the geometry actually used by trigger searches to the debug overlay.
+	internal CollideShape2D DebugArea => area;
+	internal float? DebugRange => range;
+	internal Vector3? DebugLocation => fixedLocation ?? Parent?.Location;
+
 	private TimeSpan timeActivated;
 
 	private int? timesTriggered;
@@ -57,11 +62,8 @@ public class Trigger : ISleepingUpdatable, IHasExposedProperties, ISnapshot, ILo
 	{
 		get
 		{
-			if (Parent != null)
-			{
-				return Parent.PlaySiteLocation;
-			}
-			return fixedLocation.Value;
+			// NEW: an attached trigger with a fixed location stays there; its parent still owns and sends it.
+			return fixedLocation ?? Parent.PlaySiteLocation;
 		}
 	}
 
@@ -135,6 +137,13 @@ public class Trigger : ISleepingUpdatable, IHasExposedProperties, ISnapshot, ILo
 		RecomputeUpdateInterval();
 	}
 
+	// NEW: aircraft offer pickups 60% farther away than the standard vehicle trigger.
+	internal static Trigger CreateAircraftPickup(Entity pilot, object messageInfo = null, Vector3? location = null)
+	{
+		TriggerType type = GameData.Instance.AllTriggerTypes["drivenVehicle"];
+		return new Trigger(pilot, location, type, messageInfo, range: type.Range * 1.6f);
+	}
+
 	private void InitArea()
 	{
 		if (areaDimensions.HasValue)
@@ -192,7 +201,8 @@ public class Trigger : ISleepingUpdatable, IHasExposedProperties, ISnapshot, ILo
 				if (item.First != Parent && item.First.PersonEntity != null && item.First.Intelligence != null
 					&& Parent.Intelligence != null && item.First.Intelligence.Allegiance == Parent.Intelligence.Allegiance
 					&& item.First.Intelligence.IsReadyToHandleTrigger(this)
-					&& item.First.Intelligence.GetKnownData(vehicle.EntityID, out var _) == EntityResult.SeenDirectly)
+					// NEW: a remembered aircraft will do; boarding it still needs sight.
+					&& item.First.Intelligence.GetKnownData(vehicle.EntityID, out var _) is EntityResult.SeenDirectly or EntityResult.Remembered)
 				{
 					FireTrigger(item.First, out wasDestroyed);
 				}

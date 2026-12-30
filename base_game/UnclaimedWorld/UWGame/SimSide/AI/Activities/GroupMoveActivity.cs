@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Microsoft.Xna.Framework;
 using UWGame.SimSide.Entities;
+using UWGame.SimSide.Snapshots;
 
 namespace UWGame.SimSide.AI.Activities;
 
@@ -14,6 +16,49 @@ public class GroupMoveActivity : Activity
 	public Formation MoveFormation = new VFormation();
 
 	public Vector3 Destination;
+
+	// BASE: group-specific state must survive now that Activity is snapshotted polymorphically.
+	private EntityID? snapshotLeader;
+	private Dictionary<EntityID, Vector2> snapshotPositions;
+	private Dictionary<EntityID, Vector2> snapshotDrifts;
+
+	public GroupMoveActivity()
+	{
+	}
+
+	public override Snapshotter.Version DoVersion(Snapshotter sn)
+	{
+		base.DoVersion(sn);
+		return sn.DoVersion(Snapshotter.Version.Original);
+	}
+
+	public override ISnapshot DoSnapshot(Snapshotter sn)
+	{
+		base.DoSnapshot(sn);
+		if (sn.mode != Snapshotter.Mode.Load)
+		{
+			snapshotLeader = Leader?.EntityID;
+			snapshotPositions = MoveFormation.FormationPositions.ToDictionary(pair => pair.Key.EntityID, pair => pair.Value);
+			snapshotDrifts = MoveFormation.FormationPositionDrifts.ToDictionary(pair => pair.Key.EntityID, pair => pair.Value);
+		}
+		snapshotLeader = sn.DoEntityIDNullable(snapshotLeader);
+		snapshotPositions = sn.DoDictionary(snapshotPositions);
+		snapshotDrifts = sn.DoDictionary(snapshotDrifts);
+		Destination = sn.DoVector3(Destination);
+		sn.Ignore(Leader);
+		sn.Ignore(MoveFormation);
+		sn.Ignore(leadersRotationMatrix);
+		return this;
+	}
+
+	public override void LoadPostProcess(Snapshotter sn)
+	{
+		base.LoadPostProcess(sn);
+		Leader = Entity.FindByID(snapshotLeader);
+		MoveFormation.FormationPositions = snapshotPositions.ToDictionary(pair => Entity.FindByID(pair.Key), pair => pair.Value);
+		MoveFormation.FormationPositionDrifts = snapshotDrifts.ToDictionary(pair => Entity.FindByID(pair.Key), pair => pair.Value);
+		leadersRotationMatrix = null;
+	}
 
 	public Matrix LeadersRotationMatrix
 	{

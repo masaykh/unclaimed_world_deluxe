@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using UWGame.SimSide.Snapshots;
@@ -32,6 +33,13 @@ public class TriggerSystem : ISnapshot
 	public void DeleteTrigger(Trigger trigger)
 	{
 		allTriggers[trigger.TriggerType.Priority].Remove(trigger);
+	}
+
+	// BASE: expose registered, updating triggers without exposing updater ownership.
+	internal void IterateTriggers(Action<Trigger> action)
+	{
+		foreach (SleepyUpdater<Trigger> updater in allTriggers.Values)
+			updater.IterateItems(action);
 	}
 
 	public void Update(GameTime elapsed)

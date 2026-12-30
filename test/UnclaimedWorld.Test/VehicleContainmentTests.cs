@@ -1,5 +1,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using Microsoft.Xna.Framework;
+using UWGame.SimSide;
 using UWGame.SimSide.Entities;
 using UWGame.SimSide.Entities.Containers;
 using UWGame.SimSide.Entities.Containers.Components;
@@ -71,6 +73,43 @@ public sealed class VehicleContainmentTests
 
     private static bool Unboard(VehicleContainer vehicle, Entity entity) =>
         (bool)Remove.Invoke(vehicle, new object?[] { entity, null })!;
+
+    [TestMethod]
+    public void DriverActivityReconcilesAContainmentRemoval()
+    {
+        Entity.CreateLookupCollection();
+        var vehicle = NewVehicle();
+        var driver = NewEntity(102);
+        var passenger = NewEntity(103);
+        PassengerPickupTestHelpers.SetUpPassenger(passenger);
+        LookUp<Entity, EntityID>.Add(vehicle.Parent.EntityID, vehicle.Parent);
+        LookUp<Entity, EntityID>.Add(driver.EntityID, driver);
+        LookUp<Entity, EntityID>.Add(passenger.EntityID, passenger);
+        try
+        {
+            var driverSeat = NewSeat(driverSeat: true);
+            var passengerSeat = NewSeat();
+            vehicle.Slots.AddRange(new[] { driverSeat, passengerSeat });
+            Assert.IsTrue(Board(vehicle, driver, driverSeat, asDriver: true));
+            var activity = PassengerPickupTestHelpers.CreateAircraft(driver, vehicle.Parent);
+            PassengerPickupTestHelpers.Itinerary(activity).Add(new Passenger(null, 0, Vector3.Zero, passenger));
+            activity.AddMember(passenger);
+            Assert.IsTrue(Board(vehicle, passenger, passengerSeat));
+            PassengerPickupTestHelpers.Call(activity, "PassengerFinished", passenger);
+
+            Assert.IsTrue(Unboard(vehicle, passenger));
+            Assert.IsFalse(activity.HasEnded);
+            PassengerPickupTestHelpers.Call(activity, "CheckVehicleKnowledge");
+            Assert.IsTrue(activity.HasEnded);
+            Assert.IsNull(PassengerPickupTestHelpers.GetActivity(driver));
+        }
+        finally
+        {
+            vehicle.Parent.RemoveIDEntry();
+            driver.RemoveIDEntry();
+            passenger.RemoveIDEntry();
+        }
+    }
 
     [TestMethod]
     public void PassengerInDriversSeatIsNotTheDriverAndRemovalFreesCapacity()

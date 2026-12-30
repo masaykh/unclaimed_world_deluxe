@@ -2,7 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using Microsoft.Xna.Framework;
+using UWGame.ClientSide;
 using UWGame.SimSide;
+using UWGame.SimSide.Collisions;
+using UWGame.SimSide.Systems.Triggers;
+using WindowSystem;
 
 namespace UWGame.Mods;
 
@@ -182,8 +187,7 @@ public static class DebugMod
         {
             overlaySettings[i] = ModSettings.Toggle(
                 ModId, Overlays[i][0], "OVERLAY: " + Overlays[i][2], defaultValue: false,
-                toolTip: "Draws the game's own '" + Overlays[i][1] + "' developer overlay. "
-                       + "Off by default; costs nothing when off.");
+                toolTip: OverlayDescription(i) + " Off by default; costs nothing when off.");
         }
     }
 
@@ -337,13 +341,65 @@ public static class DebugMod
         return index >= 0 && index < Overlays.Length ? Overlays[index][2] : string.Empty;
     }
 
-    /// <summary>Its tooltip, naming the Kensei.Dev option it drives.</summary>
+    private static string OverlayDescription(int index)
+    {
+        if (Overlays[index][0] == "overlayRanges")
+        {
+            StringBuilder text = new StringBuilder();
+            Common.AppendHeaderOnLightBG(text, "RANGES");
+            // Darker text stays legible on the light tooltip background; the names describe the overlay colors.
+            AppendRangeLegend(text, "Yellow", new Color(135, 105, 0), "dashed circle: attack range");
+            AppendRangeLegend(text, "Orange", new Color(160, 80, 0), "lines: attack cone");
+            AppendRangeLegend(text, "Red", new Color(180, 0, 0), "circle: aggro range");
+            AppendRangeLegend(text, "Green", new Color(0, 110, 0), "circle: assistance range");
+            AppendRangeLegend(text, "White", new Color(80, 80, 80), "circle: vision range");
+            AppendRangeLegend(text, "Cyan", new Color(0, 110, 120), "area: driven-vehicle trigger");
+            AppendRangeLegend(text, "Magenta", new Color(150, 0, 150), "area: other active triggers");
+            Common.AppendDivider(text);
+            text.Append("Agent ranges are shown near the screen; trigger areas are shown when they intersect the map view.");
+            return text.ToString();
+        }
+        return "Draws the game's own '" + Overlays[index][1] + "' developer overlay.";
+    }
+
+    private static void AppendRangeLegend(StringBuilder text, string name, Color color, string description)
+    {
+        Common.AppendLine(text, Label.ToLabel(name, color) + " " + description);
+    }
+
+    /// <summary>The overlay's tooltip, including the ranges legend.</summary>
     public static string OverlayToolTip(int index)
     {
         RegisterSettings();
-        return index >= 0 && index < Overlays.Length
-            ? "Draws the game's own '" + Overlays[index][1] + "' developer overlay."
-            : string.Empty;
+        return index >= 0 && index < Overlays.Length ? OverlayDescription(index) : string.Empty;
+    }
+
+    /// <summary>Draw registered trigger search areas that intersect the map view.</summary>
+    public static void DrawTriggerRanges(MapClient map)
+    {
+        The.Sim.TriggerSystem.IterateTriggers(trigger => DrawTriggerRange(map, trigger));
+    }
+
+    private static void DrawTriggerRange(MapClient map, Trigger trigger)
+    {
+        if (trigger.Parent != null && !trigger.Parent.IsOnPlaySite())
+            return;
+        Color color = trigger.TriggerType?.IsDrivenVehicle == true ? Color.Cyan : Color.Magenta;
+        CollideShape2D area = trigger.DebugArea;
+        if (area != null)
+        {
+            Vector2 upper = map.WorldPosToScreen(area.BoundsUpperLeft);
+            Vector2 lower = map.WorldPosToScreen(area.BoundsLowerRight);
+            if (lower.X >= 0 && lower.Y >= 0 && upper.X <= map.mapWindowWidth && upper.Y <= map.mapWindowHeight)
+                Kensei.Dev.Shape.Box(upper, lower, color, false);
+        }
+        else if (trigger.DebugLocation.HasValue && trigger.DebugRange is float radius && radius > 0f)
+        {
+            Vector2 center = map.WorldPosToScreen(trigger.DebugLocation.Value);
+            if (center.X + radius >= 0 && center.Y + radius >= 0
+                && center.X - radius <= map.mapWindowWidth && center.Y - radius <= map.mapWindowHeight)
+                Kensei.Dev.Shape.Circle(center, radius, color);
+        }
     }
 
     /// <summary>Whether it is on.</summary>

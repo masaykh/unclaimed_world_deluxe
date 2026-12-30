@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using UWGame.SimSide.Vehicles;
+using UWGame.SimSide.AI.Activities;
 using UWGame.SimSide.Entities;
 using UWGame.SimSide.Items;
 using Microsoft.Xna.Framework;
@@ -104,17 +105,19 @@ namespace UWGame.SimSide.AI.Goals
         /// </summary>
         private bool IsPilotOnHisWay()
         {
-            Entity pilot = Entity.FindByID(entityIntelligence.Allegiance.SharedKnowledge.GetInUseBy(vehicle.EntityID));
-            return pilot != null
-                && pilot.GetDrivenOrAcquiredVehicle(out Entity acquired) && acquired == vehicle
-                && vehicleComponent.PassengerItinerary.Exists(passenger => passenger.Entity == entity);
+            // NEW: the shared activity records the agreement without querying the vehicle's reservation.
+            PassengerPickupActivity activity = entityIntelligence.PassengerActivity;
+            return activity != null && !activity.HasEnded && activity.IsVehicle(vehicle.EntityID)
+                && activity.Members.Contains(entity);
         }
 
         protected override void Activate()
         {
             // NEW (issue #49): a pickup can be agreed before the pilot is in. Wait beside the aircraft
             // until he is, rather than board one he may yet give up; if he does, walk instead.
-            if (vehicleComponent.DrivenBy == null)
+            // NEW: the rider may have been sent to where it was last seen; boarding needs sight of it.
+            if (entityIntelligence.GetKnownData(vehicle.EntityID, out _) != EntityResult.SeenDirectly
+                || vehicleComponent.DrivenBy == null)
             {
                 if (IsPilotOnHisWay())
                 {
@@ -301,6 +304,8 @@ namespace UWGame.SimSide.AI.Goals
 
                 Status = Status.Completed;
 
+                // NEW: record boarding even if the driver's wait goal is still queued.
+                PassengerPickupActivity.ForDriver(vehicleComponent.DrivenBy, vehicle.EntityID)?.PassengerFinished(entity);
                 // driver can start now:
                 vehicleComponent.DrivenBy.SendMessage(new Message(entity, Message.MessageTypes.OKImOn, null));
             }

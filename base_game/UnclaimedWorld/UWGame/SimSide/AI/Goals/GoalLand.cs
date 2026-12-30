@@ -222,15 +222,9 @@ namespace UWGame.SimSide.AI.Goals
             {
                 return;
             }
-            for (int i = vehicleComponent.PassengerItinerary.Count - 1; i >= 0; i--)
-            {
-                Passenger passenger = vehicleComponent.PassengerItinerary[i];
-                if (passenger != null && !passenger.RendezvousWaypointNumber.HasValue && passenger.Entity != null
-                    && vehicleComponent.Passengers.Contains(passenger.Entity))
-                {
-                    vehicleComponent.TellPassengerToGetOff(entity, passenger);
-                }
-            }
+            // NEW: the flight activity retains its itinerary until touchdown.
+            (UWGame.SimSide.AI.Activities.PassengerPickupActivity.ForDriver(entity, Aircraft.EntityID)
+                as UWGame.SimSide.AI.Activities.AircraftPassengerPickupActivity)?.ReleasePassengers();
         }
 
     }
