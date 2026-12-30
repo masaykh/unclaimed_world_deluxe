@@ -500,6 +500,64 @@ namespace UWGame.SimSide.AI.Goals
             AddSubgoal(new GoalEnterVehicleAsDriver(entity, vehicleToUse.EntityID, new Trigger(entity, null, GameData.Instance.AllTriggerTypes["drivenVehicle"])));
 
             GoByVehicle(vehicleToUse);
+            AnnouncePickup(vehicleToUse);
+        }
+
+        /// <summary>
+        /// NEW (issue #49): offer the ride from the moment the pilot has the aircraft, so riders walk
+        /// to it while he does. GoalEnterVehicleAsDriver replaces this trigger when he is seated. The IDs are
+        /// a pair because the snapshotter loads neither a bare value nor a one-tuple as messageInfo.
+        /// </summary>
+        private void AnnouncePickup(IKnownEntityData vehicleToUse)
+        {
+            if (((VehicleContainerType)vehicleToUse.EntityType.ContainerType).Aircraft != null)
+            {
+                entity.AttachTrigger(new Trigger(entity, null, GameData.Instance.AllTriggerTypes["drivenVehicle"],
+                    messageInfo: Tuple.Create(vehicleToUse.EntityID, entity.EntityID)));
+            }
+        }
+
+        /// <summary>
+        /// NEW (issue #49): a ride request that reaches the pilot on his way to the aircraft. The walk
+        /// in front would swallow it (GoalFollowPath), so the queued takeoff answers.
+        /// </summary>
+        private bool HandlePickMeUpBeforeBoarding(Message message)
+        {
+            if (message.MessageType != Message.MessageTypes.PickMeUp || !UsedVehicle.HasValue || entity.DrivingVehicle.HasValue)
+            {
+                return false;
+            }
+            foreach (Goal subgoal in Subgoals)
+            {
+                if (subgoal is GoalTakeoff takeoff)
+                {
+                    if (entity.GetDrivenOrAcquiredVehicle(out Entity aircraft) && aircraft != null)
+                    {
+                        takeoff.HandlePickMeUpBeforeBoarding(aircraft, message);
+                    }
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// NEW (issue #49): the pilot is out of the aircraft, or never got in: withdraw the offer and
+        /// the riders who did not board. Riders waiting beside it see that and walk.
+        /// </summary>
+        private void WithdrawPickup()
+        {
+            if (!UsedVehicle.HasValue || entity.DrivingVehicle == UsedVehicle
+                || entityIntelligence.Allegiance.SharedKnowledge.GetInUseBy(UsedVehicle.Value) != entity.EntityID)
+            {
+                return;
+            }
+            VehicleContainer vehicleComponent = Entity.FindByID(UsedVehicle.Value)?.Vehicle;
+            if (vehicleComponent?.Aircraft != null)
+            {
+                entity.DeleteTriggerOfType(GameData.Instance.AllTriggerTypes["drivenVehicle"]);
+                vehicleComponent.CancelPendingPickups();
+            }
         }
 
 
@@ -1437,6 +1495,8 @@ namespace UWGame.SimSide.AI.Goals
 
             entity.Locomotor.MoveSpeed = 0f; // ?? is this the best place?
 
+            WithdrawPickup(); // before the reservation is released below
+
             // let other people use the vehicle now:
             if (UsedVehicle != null && VehicleUseByGoal == VehicleUse.FreeUpAfterUse)
             {
@@ -1461,6 +1521,11 @@ namespace UWGame.SimSide.AI.Goals
         public override bool HandleMessage(Message message)
         {
             // should Messages be handled by Inactive goals?? does not seem right
+
+            if (HandlePickMeUpBeforeBoarding(message))
+            {
+                return true;
+            }
 
             //first, pass the message down the goal hierarchy
             bool handled = ForwardMessageToFrontMostSubgoal(message);

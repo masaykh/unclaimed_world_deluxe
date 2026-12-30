@@ -3482,6 +3482,34 @@ namespace UWGame.SimSide.Entities
 
         }
 
+        /// <summary>
+        /// NEW (issue #49): the driven vehicle, or else the aircraft this pilot has reserved and is
+        /// walking to. GoalMoveToPosition.AnnouncePickup puts its ID on the pilot's drivenVehicle
+        /// trigger; it counts only while the pilot still holds the reservation.
+        /// As GetDrivenVehicle, false means the entity is destroyed.
+        /// </summary>
+        public bool GetDrivenOrAcquiredVehicle(out Entity vehicle)
+        {
+            if (!GetDrivenVehicle(out vehicle))
+            {
+                return false;
+            }
+            if (vehicle != null || Intelligence?.Allegiance == null)
+            {
+                return true;
+            }
+            foreach (Trigger trigger in attachedTriggers)
+            {
+                if (trigger.TriggerType.IsDrivenVehicle && trigger.messageInfo is Tuple<EntityID, EntityID> acquired
+                    && Intelligence.Allegiance.SharedKnowledge.GetInUseBy(acquired.Item1) == EntityID)
+                {
+                    vehicle = FindByID(acquired.Item1);
+                    break;
+                }
+            }
+            return true;
+        }
+
         public bool IsInAVehicle()
         {
             Entity vehicle;

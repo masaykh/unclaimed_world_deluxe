@@ -47,10 +47,10 @@ public sealed class AircraftPassengerRideTests
         return map;
     }
 
-    private static bool Worthwhile(DistanceMap map, double flightSeconds = 10)
+    private static bool Worthwhile(DistanceMap map, double flightSeconds = 10, double? pilotSeconds = null)
     {
         var passenger = (Entity)RuntimeHelpers.GetUninitializedObject(typeof(Entity));
-        return (bool)Evaluate.Invoke(null, new object[] { map, passenger, Start, Rendezvous, Entry, Landing, Destination, 0.1, flightSeconds })!;
+        return (bool)Evaluate.Invoke(null, new object[] { map, passenger, Start, Rendezvous, Entry, Landing, Destination, 0.1, flightSeconds, pilotSeconds })!;
     }
 
     [TestMethod]
@@ -79,6 +79,27 @@ public sealed class AircraftPassengerRideTests
             (RegionMap.Result.OK, 16), (RegionMap.Result.OK, 160)), flightSeconds: 74.2));
         Assert.IsTrue(Worthwhile(Map((RegionMap.Result.OK, 1000), (RegionMap.Result.OK, 32),
             (RegionMap.Result.OK, 16), (RegionMap.Result.OK, 160)), flightSeconds: 74.1));
+    }
+
+    [TestMethod]
+    public void BeforeThePilotIsSeatedTheRideCountsTheWaitForHim()
+    {
+        // Direct walk 100 s; 4.8 s to the seat, 16 s onward, 10 s in the air, 5 s margin.
+        static DistanceMap Legs() => Map((RegionMap.Result.OK, 1000), (RegionMap.Result.OK, 32),
+            (RegionMap.Result.OK, 16), (RegionMap.Result.OK, 160));
+        Assert.IsTrue(Worthwhile(Legs(), pilotSeconds: 4));
+        Assert.IsTrue(Worthwhile(Legs(), pilotSeconds: 68.9));
+        Assert.IsFalse(Worthwhile(Legs(), pilotSeconds: 69.1), "waiting for the pilot takes longer than walking");
+    }
+
+    [TestMethod]
+    public void ARiderTooFarBehindThePilotIsRefused()
+    {
+        // 30 s to the seat; the seated pilot waits 12 s.
+        static DistanceMap Legs() => Map((RegionMap.Result.OK, 2000), (RegionMap.Result.OK, 280),
+            (RegionMap.Result.OK, 20), (RegionMap.Result.OK, 160));
+        Assert.IsFalse(Worthwhile(Legs(), pilotSeconds: 17.9));
+        Assert.IsTrue(Worthwhile(Legs(), pilotSeconds: 18.1));
     }
 
     [DataTestMethod]

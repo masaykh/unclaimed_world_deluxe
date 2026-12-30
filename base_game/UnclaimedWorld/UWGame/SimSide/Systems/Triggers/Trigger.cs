@@ -185,7 +185,8 @@ public class Trigger : ISleepingUpdatable, IHasExposedProperties, ISnapshot, ILo
 		{
 			// BASE: the pilot is contained by the aircraft, so check visibility of the aircraft
 			// rather than requiring the studio's disabled driven-vehicle interest on people.
-			if (TriggerType.IsDrivenVehicle && Parent != null && Parent.GetDrivenVehicle(out Entity vehicle)
+			// An aircraft its pilot is still walking to counts too (issue #49).
+			if (TriggerType.IsDrivenVehicle && Parent != null && Parent.GetDrivenOrAcquiredVehicle(out Entity vehicle)
 				&& vehicle?.Vehicle?.Aircraft != null)
 			{
 				if (item.First != Parent && item.First.PersonEntity != null && item.First.Intelligence != null
@@ -284,7 +285,7 @@ public class Trigger : ISleepingUpdatable, IHasExposedProperties, ISnapshot, ILo
 	private void SendMessages(Entity entity)
 	{
 		// BASE: the legacy passenger goal listens for this message, not generic interest.
-		if (TriggerType.IsDrivenVehicle && Parent != null && Parent.GetDrivenVehicle(out Entity vehicle))
+		if (TriggerType.IsDrivenVehicle && Parent != null && Parent.GetDrivenOrAcquiredVehicle(out Entity vehicle))
 		{
 			entity.SendMessage(new Message(Parent, Message.MessageTypes.DrivenVehicleIsNear, this));
 			return;
