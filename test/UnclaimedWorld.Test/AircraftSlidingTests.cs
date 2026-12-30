@@ -110,6 +110,7 @@ public sealed class AircraftSlidingTests
         aircraft.Components[typeof(NonLivingEntity)] = condition;
         var vehicle = (VehicleContainer)RuntimeHelpers.GetUninitializedObject(typeof(VehicleContainer));
         vehicle.Aircraft = new Aircraft();
+        vehicle.Passengers = new List<Entity>();
         aircraft.Contains = vehicle;
         locomotor = (Locomotor)RuntimeHelpers.GetUninitializedObject(typeof(Locomotor));
         locomotor.Parent = aircraft;

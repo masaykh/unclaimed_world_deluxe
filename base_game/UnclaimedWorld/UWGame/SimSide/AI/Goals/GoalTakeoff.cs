@@ -451,7 +451,8 @@ namespace UWGame.SimSide.AI.Goals
         public override void Deactivate()
         {
             // NEW: stop waiting at takeoff or interruption, but retain boarded riders until drop-off.
-            if (entityIntelligence.PickupActivity is AircraftPassengerPickupActivity activity
+            // BASE: a goal deactivated before activation has no intelligence object to query.
+            if (entityIntelligence?.PickupActivity is AircraftPassengerPickupActivity activity
                 && Aircraft != null && activity.IsVehicle(Aircraft.EntityID))
                 activity.CancelPendingPickups();
             if (Aircraft?.Renderable != null)

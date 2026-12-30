@@ -153,7 +153,7 @@ public sealed class VehicleAnimationRequestTests
         Assert.AreEqual(1, triggers.Count);
         Assert.AreSame(GameData.Instance.AllTriggerTypes["drivenVehicle"], triggers[0].TriggerType);
         Assert.IsTrue(triggers[0].TriggerType.IsDrivenVehicle);
-        Assert.AreEqual(320f, (float)typeof(Trigger).GetField("range", AnyInstance)!.GetValue(triggers[0])!, 0.001f);
+        Assert.AreEqual(360f, (float)typeof(Trigger).GetField("range", AnyInstance)!.GetValue(triggers[0])!, 0.001f);
         Assert.AreSame(triggers[0], LookUp<Trigger, TriggerID>.FindByID(triggers[0].ID));
         var updater = LookUpSleepyUpdater<Trigger>.FindByID(triggers[0].SleepyUpdater);
         Assert.IsNotNull(updater);
@@ -179,7 +179,7 @@ public sealed class VehicleAnimationRequestTests
 
         var triggers = (List<Trigger>)typeof(Entity).GetField("attachedTriggers", AnyInstance)!.GetValue(pilot)!;
         Assert.HasCount(1, triggers);
-        Assert.AreEqual(320f, (float)typeof(Trigger).GetField("range", AnyInstance)!.GetValue(triggers[0])!, 0.001f);
+        Assert.AreEqual(360f, (float)typeof(Trigger).GetField("range", AnyInstance)!.GetValue(triggers[0])!, 0.001f);
         Assert.AreEqual(Tuple.Create(skimmer.EntityID, pilot.EntityID), triggers[0].messageInfo);
         // Owned by the pilot, but centred where he knows the aircraft to be.
         Assert.AreSame(pilot, triggers[0].Parent);
@@ -200,8 +200,8 @@ public sealed class VehicleAnimationRequestTests
         try
         {
             var range = typeof(Trigger).GetField("range", AnyInstance)!;
-            Assert.AreEqual(400f, (float)range.GetValue(early)!, 0.001f);
-            Assert.AreEqual(400f, (float)range.GetValue(boarding)!, 0.001f);
+            Assert.AreEqual(450f, (float)range.GetValue(early)!, 0.001f);
+            Assert.AreEqual(450f, (float)range.GetValue(boarding)!, 0.001f);
             Assert.AreEqual(250f, (float)range.GetValue(ground)!, 0.001f);
             Assert.AreEqual(250f, type.Range);
             Assert.AreSame(info, early.messageInfo);

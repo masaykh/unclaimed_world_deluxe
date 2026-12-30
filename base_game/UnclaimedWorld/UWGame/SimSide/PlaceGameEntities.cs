@@ -3967,7 +3967,7 @@ public class PlaceGameEntities
     }
 
     // NEW: the colony only remembers the skimmer. At night the colonists stand beyond their view
-    // range (4 tiles) but inside the aircraft pickup trigger (320 px, 6.7 tiles).
+    // range (4 tiles) but inside the aircraft pickup trigger (360 px, 7.5 tiles).
     public static void AircraftFogPickupTest()
     {
         // NEW: dusk, already dark enough to shorten sight but before bedtime (0.923).
