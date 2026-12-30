@@ -96,7 +96,8 @@ public class VehicleSeatsPanel
             shownVehicle = vehicle.Parent.EntityID;
         }
         int aboard = 0;
-        List<SeatInfo> seats = Describe(vehicle);
+        EntityID? user = The.InGameUI.UIAllegiance.SharedKnowledge.GetInUseBy(vehicle.Parent.EntityID);
+        List<SeatInfo> seats = Describe(vehicle, user);
         for (int i = 0; i < seats.Count; i++)
         {
             SeatInfo seat = seats[i];
@@ -199,7 +200,7 @@ public class VehicleSeatsPanel
     }
 
     /// <summary>One entry per slot: driver, passenger, passenger/cargo, then cargo only.</summary>
-    public static List<SeatInfo> Describe(VehicleContainer vehicle)
+    public static List<SeatInfo> Describe(VehicleContainer vehicle, EntityID? user = null)
     {
         // Not VehicleType: it defaults to Aircraft on types that never set it.
         bool flies = ((VehicleContainerType)vehicle.Parent.EntityType.ContainerType).Aircraft != null;
@@ -207,7 +208,7 @@ public class VehicleSeatsPanel
         List<PassengerOrCargoSlot> slots = vehicle.Slots.OrderBy((PassengerOrCargoSlot slot) => SlotRank(slot.PassengerOrCargoSlotType)).ToList();
         List<string> names = slots.Select((PassengerOrCargoSlot slot) => SlotName(slot.PassengerOrCargoSlotType, flies)).ToList();
         // NEW: pickup agreements reserve capacity before the boarding goals target individual seats.
-        Dictionary<PassengerOrCargoSlot, Entity> pending = DescribePendingReservations(vehicle);
+        Dictionary<PassengerOrCargoSlot, Entity> pending = DescribePendingReservations(vehicle, user);
         List<SeatInfo> seats = new List<SeatInfo>();
         for (int i = 0; i < slots.Count; i++)
         {
@@ -248,10 +249,10 @@ public class VehicleSeatsPanel
         return seats;
     }
 
-    private static Dictionary<PassengerOrCargoSlot, Entity> DescribePendingReservations(VehicleContainer vehicle)
+    private static Dictionary<PassengerOrCargoSlot, Entity> DescribePendingReservations(VehicleContainer vehicle, EntityID? user)
     {
         Dictionary<PassengerOrCargoSlot, Entity> pending = new Dictionary<PassengerOrCargoSlot, Entity>();
-        EntityID? user = The.InGameUI.UIAllegiance.SharedKnowledge.GetInUseBy(vehicle.Parent.EntityID);
+
         Entity driver = vehicle.DrivenBy ?? Entity.FindByID(user);
         if (vehicle.DrivenBy == null && driver != null)
         {

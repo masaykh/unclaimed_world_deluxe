@@ -1122,8 +1122,7 @@ public class BaseDataLoader : DataLoader
 			AverageOverlandTravelSpeed = 3000f,
 			Aircraft = new AircraftType
 			{
-				// NEW: losing either motor prevents the skimmer from flying.
-				FlightCriticalParts = new SerializableDictionary<string, int> { { "item:skimmerMotor", 2 } },
+				FlightCriticalParts = new SerializableDictionary<string, int> { { "item:skimmerMotor", 2 }, { "item:skimmerRotor", 2 } },
 				MaxRollDegreeWhenTurning = 0.7f,
 				MaxVerticalAcceleration = 30f,
 				MaxPitchInRadians = (float)Math.PI / 12f,
