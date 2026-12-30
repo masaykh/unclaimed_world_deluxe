@@ -137,11 +137,11 @@ public class Trigger : ISleepingUpdatable, IHasExposedProperties, ISnapshot, ILo
 		RecomputeUpdateInterval();
 	}
 
-	// NEW: aircraft offer pickups 60% farther away than the standard vehicle trigger.
+	// NEW: aircraft offer pickups farther away than the standard vehicle trigger.
 	internal static Trigger CreateAircraftPickup(Entity pilot, object messageInfo = null, Vector3? location = null)
 	{
 		TriggerType type = GameData.Instance.AllTriggerTypes["drivenVehicle"];
-		return new Trigger(pilot, location, type, messageInfo, range: type.Range * 1.6f);
+		return new Trigger(pilot, location, type, messageInfo, range: type.Range * 1.8f);
 	}
 
 	private void InitArea()

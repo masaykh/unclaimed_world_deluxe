@@ -24,6 +24,21 @@ namespace UnclaimedWorld.Test
         }
 
         [TestMethod]
+        public void TheDescribedScenarios_HaveATooltip()
+        {
+            foreach (var scenario in new[]
+            {
+                PlaceGameEntities.DebugScenarios.AircraftSharedPickupTest,
+                PlaceGameEntities.DebugScenarios.AircraftFogPickupTest,
+                PlaceGameEntities.DebugScenarios.AircraftPartFailureTest,
+                PlaceGameEntities.DebugScenarios.TradeArrivalTest
+            })
+            {
+                Assert.IsFalse(string.IsNullOrWhiteSpace(PlaceGameEntities.ScenarioDescription(scenario)), scenario.ToString());
+            }
+        }
+
+        [TestMethod]
         public void APick_StartsThatScenario_OnItsMap()
         {
             foreach (var scenario in TestScenarioPanel.Scenarios())

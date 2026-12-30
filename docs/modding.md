@@ -388,34 +388,15 @@ For a mod: code called from `Sim` (entities, goals, systems) runs once per step,
 drawn frame, and sees the frame's time. A constant you add per update is now per 1/60 s — but
 multiply by the elapsed time anyway, so it also holds with the setting `OFF`.
 
-### Trade arrival debug scenario
+### Flight-critical aircraft parts
 
-`TradeArrivalTest` starts a trader-owned skimmer carrying preloaded colony-owned goods on an
-outbound and return overland mission to the colony's helipad. The existing arrival behavior places
-it at the terminal directly and unloads the goods; departure also transfers it off-site directly.
-The scenario does not perform a purchase, and the trader has no configured hire price.
-
-### Aircraft shared pickup debug scenario
-
-Select `AircraftSharedPickupTest` in the debug mod's scenario picker and start it with TEST.
-Three colonists start a few tiles apart near a skimmer; three distant scouting orders are queued
-at 0, 4, and 5 unpaused simulation seconds. The stagger gives one colonist a head start to acquire
-the skimmer, while the other two can request rides to nearby destinations. Aircraft pickup triggers
-have 60% more range than ground-vehicle triggers. Pickup remains subject to normal job assignment,
-pathfinding, seat availability and ride-benefit checks; it is not forced. Until the pilot is
-seated, his pickup trigger is centred on the aircraft's last known position, so a remembered
-(fog of war) aircraft also works; passengers still have to see it to board. Enable
-**DEV: RANGES** to see the cyan vehicle trigger while watching the pickup.
-
-### Aircraft part failure debug scenario
-
-`AircraftPartFailureTest` orders a skimmer on a long scouting flight. At 30 unpaused simulation
-seconds its landing gear breaks; it should keep flying. At 35 seconds a motor breaks and it should
-fall through the same crash mechanics used for pilot loss. The scheduled damage commands require the
-skimmer to be airborne and are recorded in replays. Aircraft types can specify minimum working direct
-part counts in `AircraftType.FlightCriticalParts`; the skimmer requires both motors.
+Aircraft types can specify minimum working direct part counts in
+`AircraftType.FlightCriticalParts`; the skimmer requires both motors.
 
 ### Scheduling commands in debug scenarios
+
+Tester-facing descriptions belong in the scenario's `AddScenario` call in `PlaceGameEntities`; the
+TEST SCENARIO list shows them as tooltips.
 
 A registered debug scenario's setup method in `PlaceGameEntities` can schedule an existing command,
 for example:

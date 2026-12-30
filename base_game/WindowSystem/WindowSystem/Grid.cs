@@ -730,9 +730,9 @@ public class Grid : UIComponent, IKeyedEntryComponent
 		return hyperlink;
 	}
 
-	public void AddEntry(object key, string entry1, int xPositionColumn2, string entry2)
+	public UIComponent AddEntry(object key, string entry1, int xPositionColumn2, string entry2)
 	{
-		AddEntry(key, null, entry1, xPositionColumn2, entry2);
+		return AddEntry(key, null, entry1, xPositionColumn2, entry2);
 	}
 
 	public UIComponent AddEntryRightJustifyValue(object key, Rectangle? iconRect, int? iconXPos, int? leadingTextXPos, string entry1, int paddingRight, string entry2, string valueTooltip = null, string captionTooltip = null)
@@ -819,7 +819,7 @@ public class Grid : UIComponent, IKeyedEntryComponent
 		}
 	}
 
-	public void AddEntry(object key, int? xPosColumn1, string entry1, int xPositionColumn2, string entry2)
+	public UIComponent AddEntry(object key, int? xPosColumn1, string entry1, int xPositionColumn2, string entry2)
 	{
 		UIComponent uIComponent = new UIComponent(guiManager);
 		Label label = new Label(guiManager);
@@ -839,10 +839,26 @@ public class Grid : UIComponent, IKeyedEntryComponent
 		label.Name = "value";
 		uIComponent.Add(label);
 		AddEntry(key, uIComponent);
+		return uIComponent;
 	}
 
 	private void JustifyItemContent(UIComponent content)
 	{
+	}
+
+	/// <summary>
+	/// NEW: one tooltip for a whole row of a selectable grid, which stays selectable. A control
+	/// with a tooltip takes the focus, and so the click, which therefore never reaches the grid.
+	/// </summary>
+	public void SetEntryTooltip(UIComponent entry, string tooltip, int tooltipWidth)
+	{
+		// the pointer may be over the row or over any of its parts
+		foreach (UIComponent part in entry.Controls.Prepend(entry))
+		{
+			part.ToolTip = tooltip;
+			part.TooltipWidth = tooltipWidth;
+			part.MouseDown += CheckMouseSelect;
+		}
 	}
 
 	public void AddEntry(object key, UIComponent item, int? index = null)

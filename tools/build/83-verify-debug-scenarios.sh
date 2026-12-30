@@ -41,8 +41,8 @@ done
 [ -s "$WORK/maps.txt" ] || { echo "FATAL: no maps with dimensions under $MAPS/" >&2; exit 2; }
 
 # --- the scenario table -------------------------------------------------------------------------
-grep -o 'AddScenario(DebugScenarios\.[A-Za-z0-9_]*, "[^"]*", [A-Za-z0-9_]*)' "$SRC" \
-  | sed 's/AddScenario(DebugScenarios\.//; s/)$//' \
+grep -o 'AddScenario(DebugScenarios\.[A-Za-z0-9_]*, "[^"]*", [A-Za-z0-9_]*[),]' "$SRC" \
+  | sed 's/AddScenario(DebugScenarios\.//; s/[),]$//' \
   | awk -F', ' '{gsub(/"/,"",$2); print $1"|"$2"|"$3}' > "$WORK/triples.txt"
 
 total=$(wc -l < "$WORK/triples.txt")

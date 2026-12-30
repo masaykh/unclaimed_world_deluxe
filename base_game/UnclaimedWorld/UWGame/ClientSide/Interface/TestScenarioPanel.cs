@@ -24,6 +24,8 @@ public class TestScenarioPanel : Panel
 
 	private const int MapColumnX = 230;
 
+	private const int DescriptionTooltipWidth = 420;
+
 	private LCDScreen lcdScreen;
 
 	private UIComponent lcdSurface;
@@ -85,7 +87,12 @@ public class TestScenarioPanel : Panel
 		grid.Clear();
 		foreach (KeyValuePair<PlaceGameEntities.DebugScenarios, string> scenario in scenarios)
 		{
-			grid.AddEntry(scenario.Key, scenario.Key.ToString(), MapColumnX, scenario.Value);
+			UIComponent row = grid.AddEntry(scenario.Key, scenario.Key.ToString(), MapColumnX, scenario.Value);
+			string description = PlaceGameEntities.ScenarioDescription(scenario.Key);
+			if (description != null)
+			{
+				grid.SetEntryTooltip(row, description, DescriptionTooltipWidth);
+			}
 		}
 		grid.EndAddingEntries();
 		int current = scenarios.FindIndex((KeyValuePair<PlaceGameEntities.DebugScenarios, string> s) => s.Key == PlaceGameEntities.DefaultScenario);

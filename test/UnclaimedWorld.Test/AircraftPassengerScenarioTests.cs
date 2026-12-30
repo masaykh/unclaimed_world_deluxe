@@ -34,6 +34,16 @@ public sealed class AircraftPassengerScenarioTests
     }
 
     [TestMethod]
+    public void FogPickupScenarioIsRegisteredOnItsMap()
+    {
+        var scenarios = (Dictionary<PlaceGameEntities.DebugScenarios, Tuple<StartDebugScenarioParams, PlaceGameEntities.LoadDebugScenario>>)
+            typeof(PlaceGameEntities).GetField("loadScenarioFunctions", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        var registered = scenarios[PlaceGameEntities.DebugScenarios.AircraftFogPickupTest];
+        Assert.AreEqual("9 Milestone Build", registered.Item1.MapKey);
+        Assert.AreEqual(nameof(PlaceGameEntities.AircraftFogPickupTest), registered.Item2.Method.Name);
+    }
+
+    [TestMethod]
     public void SharedPickupOrdersAreStaggeredAndHeadToNearbyDestinations()
     {
         var scenarios = (Dictionary<PlaceGameEntities.DebugScenarios, Tuple<StartDebugScenarioParams, PlaceGameEntities.LoadDebugScenario>>)

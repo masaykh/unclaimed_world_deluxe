@@ -144,7 +144,8 @@ public class PlaceGameEntities
 		AircraftPartFailureTest,
 		AircraftPartFailureWithPassengerTest,
 		// NEW: two prospective passengers on a shared aircraft trip.
-		AircraftSharedPickupTest
+		AircraftSharedPickupTest,
+		AircraftFogPickupTest
 	}
 
 	private static Dictionary<DebugScenarios, Tuple<StartDebugScenarioParams, LoadDebugScenario>> loadScenarioFunctions;
@@ -178,12 +179,26 @@ public class PlaceGameEntities
 		AddScenario(DebugScenarios.LightingTest, "d Mezzomap MLo", LightingTest);
 		AddScenario(DebugScenarios.AircraftCrashTest, "9 Milestone Build" /*"d Mezzomap MLo"*/, AircraftCrashTest);
 		AddScenario(DebugScenarios.AircraftPassengerTest, "9 Milestone Build", AircraftPassengerTest);
-		AddScenario(DebugScenarios.AircraftSharedPickupTest, "9 Milestone Build", AircraftSharedPickupTest);
+		AddScenario(DebugScenarios.AircraftSharedPickupTest, "9 Milestone Build", AircraftSharedPickupTest,
+			"Three colonists near a skimmer get distant scouting orders at 0, 4 and 5 seconds. The first\n"
+			+ "one takes the skimmer and the others can ask for a ride. A ride is not forced: it needs a\n"
+			+ "free seat, a safe path and a shorter trip than walking.\n"
+			+ "Turn on DEV: RANGES to see the cyan pickup trigger.");
+		AddScenario(DebugScenarios.AircraftFogPickupTest, "9 Milestone Build", AircraftFogPickupTest,
+			"Dark evening. The colony only remembers the skimmer (fog of war). Three colonists stand beyond\n"
+			+ "their view range but inside the pickup trigger, and get scouting orders at once. One flies,\n"
+			+ "the others can ask for a ride, but must see the skimmer to board.\n"
+			+ "Turn on DEV: RANGES to see the cyan pickup trigger.");
 		AddScenario(DebugScenarios.AircraftHaulingTest, "9 Milestone Build", AircraftHaulingTest);
 		AddScenario(DebugScenarios.AircraftPartFailureDuringLandingTest, "9 Milestone Build", AircraftPartFailureDuringLandingTest);
-        AddScenario(DebugScenarios.AircraftPartFailureTest, "9 Milestone Build", AircraftPartFailureTest);
+        AddScenario(DebugScenarios.AircraftPartFailureTest, "9 Milestone Build", AircraftPartFailureTest,
+            "A skimmer starts a long scouting flight. At 30 seconds its landing gear breaks and it should\n"
+            + "keep flying. At 35 seconds a motor breaks and it should crash.");
         AddScenario(DebugScenarios.AircraftPartFailureWithPassengerTest, "9 Milestone Build", AircraftPartFailureWithPassengerTest);
-        AddScenario(DebugScenarios.TradeArrivalTest, "9 Milestone Build", TradeArrivalTest);
+		AddScenario(DebugScenarios.TradeArrivalTest, "9 Milestone Build", TradeArrivalTest,
+			"A trader's skimmer carrying colony-owned goods flies an overland mission out and back to the\n"
+			+ "helipad. It is placed at the terminal and unloads directly, and leaves off-site directly.\n"
+			+ "No purchase is made, and the trader has no hire price.");
 		AddScenario(DebugScenarios.VehicleTest, "9 Milestone Build" /*"d Mezzomap MLo"*/, AircraftTest);
 		AddScenario(DebugScenarios.MultipleVehicleTest, "9 Milestone Build", MultipleVehicleTest);
 		AddScenario(DebugScenarios.EmptyMap, "d Mezzomap MLo", EmptyMap);
@@ -334,8 +349,18 @@ public class PlaceGameEntities
 		debugScenarioBeingInitialized.DebugScenarioCommands.Enqueue(TimeSpan.FromSeconds(seconds), createCommand);
 	}
 
-	private static void AddScenario(DebugScenarios key, string map, LoadDebugScenario placeMethod)
+	// NEW: what a tester should know, shown as a tooltip in the TEST SCENARIO list.
+	private static readonly Dictionary<DebugScenarios, string> scenarioDescriptions = new Dictionary<DebugScenarios, string>();
+
+	public static string ScenarioDescription(DebugScenarios scenario) =>
+		scenarioDescriptions.TryGetValue(scenario, out string description) ? description : null;
+
+	private static void AddScenario(DebugScenarios key, string map, LoadDebugScenario placeMethod, string description = null)
 	{
+		if (description != null)
+		{
+			scenarioDescriptions.Add(key, description);
+		}
 		StartDebugScenarioParams item = new StartDebugScenarioParams
 		{
 			ScenarioKey = key,
@@ -3939,6 +3964,28 @@ public class PlaceGameEntities
         QueueDebugScenarioCommand(0, CreatePickupScout(owner, destination));
         QueueDebugScenarioCommand(4, CreatePickupScout(owner, firstPassenger));
         QueueDebugScenarioCommand(5, CreatePickupScout(owner, secondPassenger));
+    }
+
+    // NEW: the colony only remembers the skimmer. At night the colonists stand beyond their view
+    // range (4 tiles) but inside the aircraft pickup trigger (320 px, 6.7 tiles).
+    public static void AircraftFogPickupTest()
+    {
+        // NEW: dusk, already dark enough to shorten sight but before bedtime (0.923).
+        The.Sim.DateAndTime.TimeOfDay = 0.83;
+        The.MapUI.ZoomToMapPosition(8, 9);
+        Expedition expedition = new Expedition(The.Sim.PlaySite.PlayerAllegiance, "Start", "Start", MapManager.TileToWorldPos(new Point(8, 5)));
+        PlacePerson("Ward", "Conlan", Reproduction.Male, new Point(8, 2), Color.White, 52f, noSkills: false, "blue1", expedition);
+        PlacePerson("Ines", "Conlan", Reproduction.Female, new Point(1, 9), Color.White, 38f, noSkills: false, "blue1", expedition);
+        PlacePerson("Tomas", "Ahlberg", Reproduction.Male, new Point(14, 10), Color.White, 29f, noSkills: false, "blue1", expedition);
+        Entity skimmer = AddColonyVehicle(new Entity(GameData.Instance.AllEntityTypes["entity:skimmer"]), new Point(8, 9));
+        skimmer.SetRotationAndDir(MathHelper.PiOver2);
+        /*The.Sim.PlaySite.PlayerAllegiance.SharedKnowledge.StoreMemoryOfEntity(skimmer);*/
+
+        Point destination = new Point(8, 60);
+        for (int i = 0; i < 3; i++)
+        {
+            QueueDebugScenarioCommand(i, CreatePickupScout(expedition.OwnedEntities.ID, new Point(destination.X + 3 * i, destination.Y)));
+        }
     }
 
     private static Scout CreatePickupScout(EntityGroupID owner, Point destination)
