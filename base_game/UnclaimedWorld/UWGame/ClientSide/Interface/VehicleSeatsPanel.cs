@@ -5,6 +5,7 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using UWGame.SimSide;
 using UWGame.SimSide.AI;
+using UWGame.SimSide.AI.Activities;
 using UWGame.SimSide.Entities;
 using UWGame.SimSide.Entities.Containers.Components;
 using UWGame.SimSide.Vehicles;
@@ -205,6 +206,8 @@ public class VehicleSeatsPanel
         // OrderBy is stable, so slots of one kind keep the vehicle type's order.
         List<PassengerOrCargoSlot> slots = vehicle.Slots.OrderBy((PassengerOrCargoSlot slot) => SlotRank(slot.PassengerOrCargoSlotType)).ToList();
         List<string> names = slots.Select((PassengerOrCargoSlot slot) => SlotName(slot.PassengerOrCargoSlotType, flies)).ToList();
+        // NEW: pickup agreements reserve capacity before the boarding goals target individual seats.
+        Dictionary<PassengerOrCargoSlot, Entity> pending = DescribePendingReservations(vehicle);
         List<SeatInfo> seats = new List<SeatInfo>();
         for (int i = 0; i < slots.Count; i++)
         {
@@ -216,6 +219,7 @@ public class VehicleSeatsPanel
             }
             float loaded = slot.CargoSlot?.BulkCarried ?? 0f;
             Entity expected = slot.DriversSlot?.TargetedBy ?? slot.PassengerSlot?.TargetedBy;
+            bool provisional = expected == null && pending.TryGetValue(slot, out expected);
             string status = "-"; //// UWGame.Locale.Text("Empty");
             if (expected != null)
             {
@@ -234,7 +238,7 @@ public class VehicleSeatsPanel
             seats.Add(new SeatInfo
             {
                 Name = name,
-                Tooltip = SlotTooltip(name, slot.PassengerOrCargoSlotType, flies),
+                Tooltip = SlotTooltip(name, slot.PassengerOrCargoSlotType, flies, provisional),
                 Occupant = slot.DriversSlot?.Driver ?? slot.PassengerSlot?.Passenger,
                 Expected = expected,
                 Status = status,
@@ -242,6 +246,53 @@ public class VehicleSeatsPanel
             });
         }
         return seats;
+    }
+
+    private static Dictionary<PassengerOrCargoSlot, Entity> DescribePendingReservations(VehicleContainer vehicle)
+    {
+        Dictionary<PassengerOrCargoSlot, Entity> pending = new Dictionary<PassengerOrCargoSlot, Entity>();
+        EntityID? user = The.InGameUI.UIAllegiance.SharedKnowledge.GetInUseBy(vehicle.Parent.EntityID);
+        Entity driver = vehicle.DrivenBy ?? Entity.FindByID(user);
+        if (vehicle.DrivenBy == null && driver != null)
+        {
+            PassengerOrCargoSlot driverSeat = vehicle.GetFreeDriversSlot();
+            if (driverSeat != null)
+            {
+                pending.Add(driverSeat, driver);
+            }
+        }
+
+        PassengerPickupActivity pickup = PassengerPickupActivity.ForDriver(driver, vehicle.Parent.EntityID);
+        if (pickup == null || pickup.HasEnded)
+        {
+            return pending;
+        }
+
+        // The actual seat is chosen on boarding; keep existing targets and predict the remaining places.
+        List<PassengerOrCargoSlot> freeSeats = vehicle.Slots
+            .Where(slot => slot.PassengerSlot != null && slot.PassengerSlot.Passenger == null
+                && slot.PassengerSlot.TargetedBy == null && !pending.ContainsKey(slot)
+                && (slot.DriversSlot == null || (slot.DriversSlot.Driver == null && slot.DriversSlot.TargetedBy == null))
+                && (slot.CargoSlot == null || (slot.CargoSlot.BulkCarried == 0f && slot.CargoSlot.TargetedByHauler == null))
+                && slot.PassengerOrCargoSlotType.PassengerSlotType.Comfort > 0f)
+            .OrderByDescending(slot => slot.PassengerOrCargoSlotType.PassengerSlotType.Comfort)
+            .ToList();
+        foreach (Passenger passenger in pickup.PassengerItinerary)
+        {
+            Entity rider = passenger.Entity;
+            if (rider == null || !pickup.IsPending(rider, vehicle)
+                || vehicle.Slots.Any(slot => slot.PassengerSlot?.TargetedBy == rider))
+            {
+                continue;
+            }
+            if (freeSeats.Count == 0)
+            {
+                break;
+            }
+            pending.Add(freeSeats[0], rider);
+            freeSeats.RemoveAt(0);
+        }
+        return pending;
     }
 
     private static int SlotRank(PassengerOrCargoSlotType type)
@@ -270,9 +321,13 @@ public class VehicleSeatsPanel
         return (type.CargoSlotType == null) ? UWGame.Locale.Text("Passenger seat") : UWGame.Locale.Text("Passenger/cargo");
     }
 
-    private static string SlotTooltip(string name, PassengerOrCargoSlotType type, bool flies)
+    private static string SlotTooltip(string name, PassengerOrCargoSlotType type, bool flies, bool provisional)
     {
         List<string> sections = new List<string>();
+        if (provisional)
+        {
+            sections.Add(UWGame.Locale.Text("Seat is chosen when boarding and may change."));
+        }
         PassengerSlotType seat = type.PassengerSlotType;
         if (seat != null)
         {
