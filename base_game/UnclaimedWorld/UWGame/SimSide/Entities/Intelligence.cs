@@ -956,6 +956,11 @@ namespace UWGame.SimSide.Entities
                 line = person.Personality.PersonalityType.GetSpokenLine(lineKey, defaultText);
             }
             The.Client.SpeakLine(Parent, durationInSeconds, null, line);
+
+            // UpdateSpokenLine times the line out, which is what takes the speech window down.
+            SpokenLine = line;
+            spokenLineDuration = durationInSeconds;
+            spokenLineElapsedTime = 0f;
         }
 
         

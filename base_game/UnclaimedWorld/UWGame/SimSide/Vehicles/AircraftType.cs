@@ -1,9 +1,13 @@
 using System;
+using UWGame.SimSide.XmlCollections;
 
 namespace UWGame.SimSide.Vehicles;
 
 public class AircraftType
 {
+	// NEW: minimum working direct parts required to keep this aircraft airborne.
+	public SerializableDictionary<string, int> FlightCriticalParts;
+
 	public float MaxVerticalAcceleration;
 
 	public float MaxRollDegreeWhenTurning;

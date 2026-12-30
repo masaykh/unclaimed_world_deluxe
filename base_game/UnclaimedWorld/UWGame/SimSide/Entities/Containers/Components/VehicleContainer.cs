@@ -291,6 +291,33 @@ namespace UWGame.SimSide.Entities.Containers.Components
             return DrivenBy == entity;
         }
 
+        // NEW: the pilot gives up his role without getting out. The pilot seat is also a passenger seat,
+        // so he stays where he is, conscious or not.
+        public void MakeDriverPassenger()
+        {
+            Entity driver = DrivenBy;
+            if (driver == null)
+            {
+                return;
+            }
+            PassengerOrCargoSlot seat = GetEntityPlaceInVehicle(driver);
+            if (seat?.PassengerSlot == null || seat.DriversSlot == null)
+            {
+                return;
+            }
+
+            DrivenBy = null;
+            driver.DrivingVehicle = null;
+            seat.DriversSlot.Driver = null;
+            seat.DriversSlot.TargetedBy = null;
+            driver.DeleteTriggerOfType(GameData.Instance.AllTriggerTypes["drivenVehicle"]);
+
+            Passengers.Add(driver);
+            driver.PassengerInVehicle = Parent.EntityID;
+            seat.PassengerSlot.Passenger = driver;
+            seat.PassengerSlot.TargetedBy = null;
+        }
+
         public bool IsPassenger(Entity entity)
         {
             return Passengers.Contains(entity);

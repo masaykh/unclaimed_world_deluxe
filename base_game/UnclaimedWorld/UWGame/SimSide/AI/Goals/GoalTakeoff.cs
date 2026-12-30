@@ -246,6 +246,12 @@ namespace UWGame.SimSide.AI.Goals
                 return;
             }
             vehicleComponent = Aircraft.Vehicle;
+            // NEW: do not start engines or reset a crash's motion on a failed aircraft.
+            if (!Vehicles.Aircraft.CheckAircraftFlightCondition(Aircraft, out bool crashInProgress))
+            {
+                Status = crashInProgress ? Status.Active : Status.Failed;
+                return;
+            }
 
             // BASE: a completed landing leaves one-shot stop requests on the aircraft; clear them
             // before a later takeoff so its next landing can request the clips again.
@@ -467,7 +473,13 @@ namespace UWGame.SimSide.AI.Goals
 
         protected override void ProcessWhileActive(GameTime elapsed)
         {
-            //if status is inactive, call Activate()           
+            // NEW: check even while waiting for the ground sequence or climbing.
+            if (!Vehicles.Aircraft.CheckAircraftFlightCondition(Aircraft, out bool crashInProgress))
+            {
+                Status = crashInProgress ? Status.Active : Status.Failed;
+                return;
+            }
+            //if status is inactive, call Activate()
             /*   ActivateIfInactive();
 
                if (Status == Goals.Status.Active)

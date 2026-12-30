@@ -262,6 +262,7 @@ namespace UWGame.SimSide.Entities.Locomotors
                         Parent.StartMoving(Locomotor.Mode.Sliding, horizontalVelocity);
                         return;
                     }
+                    UWGame.SimSide.Vehicles.AircraftCrash.Stopped(Parent.Parent);
                 }
                 StopMoving();
             }

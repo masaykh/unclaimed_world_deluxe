@@ -97,6 +97,7 @@ namespace UWGame.SimSide.Entities.Locomotors
                 velocity = Vector2.Zero;
                 Parent.MoveSpeed = 0f;
                 Parent.CurrentMoveMode = Locomotor.Mode.None;
+                AircraftCrash.Stopped(Parent.Parent);
                 Parent.OnDestinationReached();
             }
         }

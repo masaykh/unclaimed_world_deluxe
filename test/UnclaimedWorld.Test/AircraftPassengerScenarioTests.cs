@@ -21,4 +21,14 @@ public sealed class AircraftPassengerScenarioTests
         Assert.AreEqual("9 Milestone Build", registered.Item1.MapKey);
         Assert.AreEqual(nameof(PlaceGameEntities.AircraftPassengerTest), registered.Item2.Method.Name);
     }
+
+    [TestMethod]
+    public void PartFailureScenarioIsRegisteredOnItsMap()
+    {
+        var scenarios = (Dictionary<PlaceGameEntities.DebugScenarios, Tuple<StartDebugScenarioParams, PlaceGameEntities.LoadDebugScenario>>)
+            typeof(PlaceGameEntities).GetField("loadScenarioFunctions", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        var registered = scenarios[PlaceGameEntities.DebugScenarios.AircraftPartFailureDuringLandingTest];
+        Assert.AreEqual("9 Milestone Build", registered.Item1.MapKey);
+        Assert.AreEqual(nameof(PlaceGameEntities.AircraftPartFailureDuringLandingTest), registered.Item2.Method.Name);
+    }
 }

@@ -85,13 +85,14 @@ public sealed class DebugScenarioCommandsTests
         var stockpile = NewStockpile();
         stockpile.frameCalled = 1;
         var kill = new Kill((EntityID)12345) { frameCalled = 20 };
+        var breakPart = new BreakAircraftPart((EntityID)12346, "item:skimmerMotor") { frameCalled = 30 };
         var serializer = new XmlSerializer(typeof(List<Command>));
         using var buffer = new StringWriter();
-        serializer.Serialize(buffer, new List<Command> { stockpile, kill });
+        serializer.Serialize(buffer, new List<Command> { stockpile, kill, breakPart });
         using var reader = new StringReader(buffer.ToString());
         var restored = (List<Command>)serializer.Deserialize(reader)!;
 
-        Assert.HasCount(2, restored);
+        Assert.HasCount(3, restored);
         var loadedStockpile = (CreateStockpile)restored[0];
         Assert.AreEqual(1, loadedStockpile.frameCalled);
         Assert.AreEqual(42L, loadedStockpile.EntityGroupID);
@@ -100,6 +101,10 @@ public sealed class DebugScenarioCommandsTests
         Assert.IsInstanceOfType<DebugScenarioCommand>(loadedKill);
         Assert.AreEqual(20, loadedKill.frameCalled);
         Assert.AreEqual(12345L, loadedKill.EntityID);
+        var loadedBreak = (BreakAircraftPart)restored[2];
+        Assert.AreEqual(30, loadedBreak.frameCalled);
+        Assert.AreEqual(12346L, loadedBreak.AircraftID);
+        Assert.AreEqual("item:skimmerMotor", loadedBreak.PartKey);
     }
 
     [TestMethod]
@@ -109,8 +114,10 @@ public sealed class DebugScenarioCommandsTests
         try
         {
             var kill = new Kill(EntityID.Invalid);
+            var breakPart = new BreakAircraftPart(EntityID.Invalid, "item:skimmerMotor");
             The.Sim = null!;
             Assert.ThrowsExactly<InvalidOperationException>(() => kill.Execute(false));
+            Assert.ThrowsExactly<InvalidOperationException>(() => breakPart.Execute(false));
             foreach (var mode in new[] { Sim.StartGameMode.Edit, Sim.StartGameMode.ScenarioNewGame,
                 Sim.StartGameMode.ScenarioLoadSaved, Sim.StartGameMode.DebugLoadSaved })
             {
@@ -129,6 +136,8 @@ public sealed class DebugScenarioCommandsTests
             };
             var missing = Assert.ThrowsExactly<InvalidOperationException>(() => kill.Execute(false));
             StringAssert.Contains(missing.Message, "not a living entity");
+            var missingAircraft = Assert.ThrowsExactly<InvalidOperationException>(() => breakPart.Execute(false));
+            StringAssert.Contains(missingAircraft.Message, "not airborne with parts");
         }
         finally
         {

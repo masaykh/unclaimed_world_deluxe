@@ -395,6 +395,14 @@ outbound and return overland mission to the colony's helipad. The existing arriv
 it at the terminal directly and unloads the goods; departure also transfers it off-site directly.
 The scenario does not perform a purchase, and the trader has no configured hire price.
 
+### Aircraft part failure debug scenario
+
+`AircraftPartFailureTest` orders a skimmer on a long scouting flight. At 30 unpaused simulation
+seconds its landing gear breaks; it should keep flying. At 35 seconds a motor breaks and it should
+fall through the same crash mechanics used for pilot loss. The scheduled damage commands require the
+skimmer to be airborne and are recorded in replays. Aircraft types can specify minimum working direct
+part counts in `AircraftType.FlightCriticalParts`; the skimmer requires both motors.
+
 ### Scheduling commands in debug scenarios
 
 A registered debug scenario's setup method in `PlaceGameEntities` can schedule an existing command,

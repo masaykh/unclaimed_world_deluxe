@@ -11,6 +11,7 @@ using UWGame.SimSide.Entities.Body;
 using UWGame.SimSide.Entities.Containers.Components;
 using UWGame.SimSide.Entities.Locomotors;
 using UWGame.SimSide.Snapshots;
+using UWGame.SimSide.Systems.Triggers;
 using UWGame.SimSide.Vehicles;
 
 namespace UnclaimedWorld.Test;
@@ -35,6 +36,7 @@ public sealed class PilotlessAircraftFallsTests
     private VehicleContainer vehicle = null!;
     private Locomotor locomotor = null!;
     private LocomotorType locomotorType = null!;
+    private readonly List<Entity> parts = new();
 
     private static Entity NewEntity(long id)
     {
@@ -99,6 +101,9 @@ public sealed class PilotlessAircraftFallsTests
     {
         skimmer.RemoveIDEntry();
         pilot.RemoveIDEntry();
+        foreach (Entity part in parts)
+            part.RemoveIDEntry();
+        parts.Clear();
         GameData.Instance.Constants = oldConstants!;
         The.Sim = oldSim!;
     }
@@ -122,12 +127,167 @@ public sealed class PilotlessAircraftFallsTests
                 Assert.IsNotNull(type.LocomotorType.BallisticLocomotorType, key);
                 Assert.IsNotNull(type.LocomotorType.SlidingLocomotorType, key);
             }
+            var skimmerType = types.Single(t => t.KeyName == "entity:skimmer");
+            var aircraftType = ((VehicleContainerType)skimmerType.ContainerType).Aircraft;
+            Assert.AreEqual(2, aircraftType.FlightCriticalParts["item:skimmerMotor"]);
         }
         finally
         {
             if (addedBody)
                 GameData.Instance.AllBodyTypes.Remove("mulevehicle");
         }
+    }
+
+    private Entity AddPart(string key, long id)
+    {
+        Entity part = NewEntity(id);
+        typeof(Entity).GetProperty("EntityType")!.SetValue(part, new EntityType(key));
+        var nonLiving = (NonLivingEntity)RuntimeHelpers.GetUninitializedObject(typeof(NonLivingEntity));
+        nonLiving.Parent = part;
+        typeof(NonLivingEntity).GetField("condition", AnyInstance)!.SetValue(nonLiving, 1f);
+        part.Components[typeof(NonLivingEntity)] = nonLiving;
+        parts.Add(part);
+        skimmer.Parts.Add(part);
+        return part;
+    }
+
+    private void AddAircraftParts()
+    {
+        var root = (NonLivingEntity)RuntimeHelpers.GetUninitializedObject(typeof(NonLivingEntity));
+        root.Parent = skimmer;
+        root.Parts = new List<Entity>();
+        skimmer.Components[typeof(NonLivingEntity)] = root;
+        ((VehicleContainerType)skimmer.EntityType.ContainerType).Aircraft.FlightCriticalParts = new() { ["motor"] = 2 };
+        AddPart("motor", 9603);
+        AddPart("motor", 9604);
+        AddPart("gear", 9605);
+    }
+
+    [TestMethod]
+    public void MissingOrBrokenMotorButNotBrokenGearIsFlightCritical()
+    {
+        AddAircraftParts();
+        Assert.IsFalse(Aircraft.HasFlightCriticalFailure(skimmer));
+        skimmer.Parts.Remove(parts[2]);
+        typeof(Entity).GetProperty("PartIsBroken")!.SetValue(skimmer, true);
+        Assert.IsFalse(Aircraft.HasFlightCriticalFailure(skimmer));
+        Assert.IsTrue(Aircraft.CheckAircraftFlightCondition(skimmer, out bool crashInProgress));
+        Assert.IsFalse(crashInProgress);
+        Assert.AreNotEqual(Locomotor.Mode.Ballistic, locomotor.CurrentMoveMode);
+        typeof(NonLivingEntity).GetField("condition", AnyInstance)!.SetValue(parts[0].NonLivingEntity, 0f);
+        Assert.IsTrue(Aircraft.HasFlightCriticalFailure(skimmer));
+        typeof(NonLivingEntity).GetField("condition", AnyInstance)!.SetValue(parts[0].NonLivingEntity, 1f);
+        skimmer.Parts.Remove(parts[0]);
+        Assert.IsTrue(Aircraft.HasFlightCriticalFailure(skimmer));
+    }
+
+    [TestMethod]
+    public void ZeroAircraftIntegrityIsFlightCritical()
+    {
+        AddAircraftParts();
+        typeof(NonLivingEntity).GetField("integrity", AnyInstance)!.SetValue(skimmer.NonLivingEntity, (float?)0f);
+        Assert.IsTrue(Aircraft.HasFlightCriticalFailure(skimmer));
+    }
+
+    [TestMethod]
+    public void EachActiveFlightGoalStartsTheSameFallAndDoesNotSteerDuringIt()
+    {
+        AddAircraftParts();
+        skimmer.Parts.Remove(parts[0]);
+        foreach (Type goalType in new[] { typeof(GoalTakeoff), typeof(GoalFlyToPosition), typeof(GoalLand) })
+        {
+            locomotor.CurrentMoveMode = Locomotor.Mode.None;
+            var goal = (Goal)RuntimeHelpers.GetUninitializedObject(goalType);
+            goal.entity = pilot;
+            goal.Status = Status.Active;
+            goalType.GetField("Aircraft")!.SetValue(goal, skimmer);
+            var process = goalType.GetMethod("ProcessWhileActive", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            process.Invoke(goal, new object[] { new GameTime() });
+            Assert.AreEqual(Locomotor.Mode.Ballistic, locomotor.CurrentMoveMode, goalType.Name);
+            Assert.AreEqual(Status.Active, goal.Status, goalType.Name);
+            process.Invoke(goal, new object[] { new GameTime() });
+            Assert.AreEqual(Locomotor.Mode.Ballistic, locomotor.CurrentMoveMode, goalType.Name);
+            locomotor.CurrentMoveMode = Locomotor.Mode.Sliding;
+            process.Invoke(goal, new object[] { new GameTime() });
+            Assert.AreEqual(Locomotor.Mode.Sliding, locomotor.CurrentMoveMode, goalType.Name);
+            locomotor.CurrentMoveMode = Locomotor.Mode.None;
+            PutSkimmerAt(0f);
+            process.Invoke(goal, new object[] { new GameTime() });
+            Assert.AreEqual(Status.Failed, goal.Status, goalType.Name);
+            PutSkimmerAt(120f);
+        }
+    }
+
+    [TestMethod]
+    public void GroundedCriticalFailurePreventsTakeoff()
+    {
+        AddAircraftParts();
+        skimmer.Parts.Remove(parts[0]);
+        PutSkimmerAt(0f);
+        var goal = (Goal)RuntimeHelpers.GetUninitializedObject(typeof(GoalTakeoff));
+        goal.Status = Status.Active;
+        typeof(GoalTakeoff).GetField("Aircraft")!.SetValue(goal, skimmer);
+        typeof(GoalTakeoff).GetMethod("ProcessWhileActive", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(goal, new object[] { new GameTime() });
+        Assert.AreEqual(Status.Failed, goal.Status);
+        Assert.AreNotEqual(Locomotor.Mode.Ballistic, locomotor.CurrentMoveMode);
+    }
+
+    [TestMethod]
+    public void FlightCriticalPartConfigurationRoundTripsThroughXml()
+    {
+        AddAircraftParts();
+        var aircraftType = ((VehicleContainerType)skimmer.EntityType.ContainerType).Aircraft;
+        var serializer = new System.Xml.Serialization.XmlSerializer(typeof(AircraftType));
+        using var buffer = new StringWriter();
+        serializer.Serialize(buffer, aircraftType);
+        using var reader = new StringReader(buffer.ToString());
+        var restored = (AircraftType)serializer.Deserialize(reader)!;
+        Assert.AreEqual(2, restored.FlightCriticalParts["motor"]);
+    }
+
+    [TestMethod]
+    public void AStoppedCrashTurnsThePilotIntoAPassengerInTheSameSeat()
+    {
+        const string trigger = "drivenVehicle";
+        bool addedTrigger = !GameData.Instance.AllTriggerTypes.ContainsKey(trigger);
+        if (addedTrigger)
+            GameData.Instance.AllTriggerTypes[trigger] = new TriggerType { KeyName = trigger };
+        try
+        {
+            vehicle.Parent = skimmer;
+            var seat = new PassengerOrCargoSlot(vehicle) { PassengerSlot = new PassengerSlot(), DriversSlot = new DriversSlot() };
+            seat.DriversSlot.Driver = pilot;
+            vehicle.Slots = new() { seat };
+            vehicle.Passengers = new();
+            vehicle.PassengerItinerary = new();
+            typeof(Entity).GetField("attachedTriggers", AnyInstance)!.SetValue(pilot, new List<Trigger>());
+
+            AircraftCrash.Stopped(skimmer);
+
+            Assert.IsNull(vehicle.DrivenBy);
+            Assert.IsNull(pilot.DrivingVehicle);
+            Assert.IsNull(seat.DriversSlot.Driver);
+            Assert.AreSame(pilot, seat.PassengerSlot.Passenger);
+            Assert.AreEqual(skimmer.EntityID, pilot.PassengerInVehicle);
+            CollectionAssert.Contains(vehicle.Passengers, pilot);
+            Assert.AreSame(seat, vehicle.GetEntityPlaceInVehicle(pilot));
+        }
+        finally
+        {
+            if (addedTrigger)
+                GameData.Instance.AllTriggerTypes.Remove(trigger);
+        }
+    }
+
+    [TestMethod]
+    public void ACrashedRideFailsThePassengersWait()
+    {
+        var wait = (Goal)RuntimeHelpers.GetUninitializedObject(typeof(Goal).Assembly.GetType("UWGame.SimSide.AI.Goals.GoalWaitAsPassenger")!);
+        wait.Status = Status.Active;
+
+        Assert.IsTrue(wait.HandleMessage(Says(Message.MessageTypes.RideCrashed)));
+        Assert.AreEqual(Status.Failed, wait.Status);
     }
 
     [TestMethod]

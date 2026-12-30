@@ -107,6 +107,11 @@ internal class GoalWaitAsPassenger : Goal, ITopLevelGoal
 			base.Status = Status.Completed;
 			return true;
 		}
+		if (messageType == Message.MessageTypes.RideCrashed) // NEW
+		{
+			base.Status = Status.Failed;
+			return true;
+		}
 		return false;
 	}
 }

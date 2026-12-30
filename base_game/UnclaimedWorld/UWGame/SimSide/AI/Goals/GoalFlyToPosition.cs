@@ -143,6 +143,12 @@ namespace UWGame.SimSide.AI.Goals
                 return;
             }
 
+            // NEW: reject a failed aircraft before selecting steering, including after a crash.
+            if (!Vehicles.Aircraft.CheckAircraftFlightCondition(Aircraft, out bool crashInProgress))
+            {
+                Status = crashInProgress ? Status.Active : Status.Failed;
+                return;
+            }
             // NEW: steering and movement belong to the VTOL locomotor.
             Aircraft.Locomotor.VTOLLocomotor.SelectSteeringType(destinationPoint);
             Status = Status.Active;
@@ -167,6 +173,12 @@ namespace UWGame.SimSide.AI.Goals
 
         protected override void ProcessWhileActive(GameTime elapsed)
         {
+            // NEW: part failure can happen at any point in flight.
+            if (!Vehicles.Aircraft.CheckAircraftFlightCondition(Aircraft, out bool crashInProgress))
+            {
+                Status = crashInProgress ? Status.Active : Status.Failed;
+                return;
+            }
             //if status is inactive, call Activate()
             // May fail if no item:
             /*   ActivateIfInactive();

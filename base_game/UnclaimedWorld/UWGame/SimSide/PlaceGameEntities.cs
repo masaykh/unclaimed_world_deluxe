@@ -138,8 +138,12 @@ public class PlaceGameEntities
 		// NEW: exercise aircraft cargo hauling to a distant stockpile.
 		AircraftHaulingTest,
 		// NEW: exercise an overland cargo arrival at a helipad.
-		TradeArrivalTest
-	}
+		TradeArrivalTest,
+		// NEW: break a non-critical part and then a motor in flight.
+		AircraftPartFailureDuringLandingTest,
+        AircraftPartFailureTest,
+        AircraftPartFailureWithPassengerTest
+    }
 
 	private static Dictionary<DebugScenarios, Tuple<StartDebugScenarioParams, LoadDebugScenario>> loadScenarioFunctions;
 
@@ -173,7 +177,10 @@ public class PlaceGameEntities
 		AddScenario(DebugScenarios.AircraftCrashTest, "9 Milestone Build" /*"d Mezzomap MLo"*/, AircraftCrashTest);
 		AddScenario(DebugScenarios.AircraftPassengerTest, "9 Milestone Build", AircraftPassengerTest);
 		AddScenario(DebugScenarios.AircraftHaulingTest, "9 Milestone Build", AircraftHaulingTest);
-		AddScenario(DebugScenarios.TradeArrivalTest, "9 Milestone Build", TradeArrivalTest);
+		AddScenario(DebugScenarios.AircraftPartFailureDuringLandingTest, "9 Milestone Build", AircraftPartFailureDuringLandingTest);
+        AddScenario(DebugScenarios.AircraftPartFailureTest, "9 Milestone Build", AircraftPartFailureTest);
+        AddScenario(DebugScenarios.AircraftPartFailureWithPassengerTest, "9 Milestone Build", AircraftPartFailureWithPassengerTest);
+        AddScenario(DebugScenarios.TradeArrivalTest, "9 Milestone Build", TradeArrivalTest);
 		AddScenario(DebugScenarios.VehicleTest, "9 Milestone Build" /*"d Mezzomap MLo"*/, AircraftTest);
 		AddScenario(DebugScenarios.MultipleVehicleTest, "9 Milestone Build", MultipleVehicleTest);
 		AddScenario(DebugScenarios.EmptyMap, "d Mezzomap MLo", EmptyMap);
@@ -3769,6 +3776,85 @@ public class PlaceGameEntities
         AddColonyVehicle(new Entity(GameData.Instance.AllEntityTypes["entity:skimmer"]), new Point(5, 6));
     }
 
+    // NEW: the landing gear breaks first; the aircraft should fly on until a motor breaks.
+    public static void AircraftPartFailureDuringLandingTest()
+    {
+        The.MapUI.ZoomToMapPosition(5, 2);
+        Expedition expedition = new Expedition(The.Sim.PlaySite.PlayerAllegiance, "Start", "Start", MapManager.TileToWorldPos(new Point(5, 5)));
+        PlacePerson("Ward", "Conlan", Reproduction.Male, new Point(5, 7), Color.White, 52f, noSkills: false, "blue1", expedition);
+        Entity skimmer = AddColonyVehicle(new Entity(GameData.Instance.AllEntityTypes["entity:skimmer"]), new Point(5, 8));
+        skimmer.SetRotationAndDir(MathHelper.PiOver2);
+        AddFinishedStructure("structure:sensor", new Point(5, 10), expedition);
+        AddFinishedStructure("structure:sensor", new Point(5, 28), expedition);
+        AddFinishedStructure("structure:sensor", new Point(5, 46), expedition);
+        AddFinishedStructure("structure:sensor", new Point(5, 64), expedition);
+		Point destination = new Point(5, 42); //// The.Map.mapTileHeight / 6);
+        QueueDebugScenarioCommand(0, new Scout
+        {
+            EntityGroupID = (long)expedition.OwnedEntities.ID,
+            ZoneCommand = new ZoneCommand(new List<TilePos> { new TilePos(destination.X, destination.Y) }, destination)
+        });
+        QueueDebugScenarioCommand(30, new BreakAircraftPart(skimmer.ID, "item:skimmerLandingGear"));
+        QueueDebugScenarioCommand(35, new BreakAircraftPart(skimmer.ID, "item:skimmerMotor"));
+	}
+
+    public static void AircraftPartFailureTest()
+    {
+        The.MapUI.ZoomToMapPosition(5, 2);
+        Expedition expedition = new Expedition(The.Sim.PlaySite.PlayerAllegiance, "Start", "Start", MapManager.TileToWorldPos(new Point(5, 5)));
+        PlacePerson("Ward", "Conlan", Reproduction.Male, new Point(5, 7), Color.White, 52f, noSkills: false, "blue1", expedition);
+        Entity skimmer = AddColonyVehicle(new Entity(GameData.Instance.AllEntityTypes["entity:skimmer"]), new Point(5, 8));
+        skimmer.SetRotationAndDir(MathHelper.PiOver2);
+        AddFinishedStructure("structure:sensor", new Point(5, 10), expedition);
+        AddFinishedStructure("structure:sensor", new Point(5, 28), expedition);
+        AddFinishedStructure("structure:sensor", new Point(5, 46), expedition);
+        AddFinishedStructure("structure:sensor", new Point(5, 64), expedition);
+        Point destination = new Point(5, 42); //// The.Map.mapTileHeight / 6);
+        QueueDebugScenarioCommand(0, new Scout
+        {
+            EntityGroupID = (long)expedition.OwnedEntities.ID,
+            ZoneCommand = new ZoneCommand(new List<TilePos> { new TilePos(destination.X, destination.Y) }, destination)
+        });
+        QueueDebugScenarioCommand(15, new BreakAircraftPart(skimmer.ID, "item:skimmerMotor"));
+    }
+
+    public static void AircraftPartFailureWithPassengerTest()
+    {
+        The.MapUI.ZoomToMapPosition(5, 2);
+        Expedition expedition = new Expedition(The.Sim.PlaySite.PlayerAllegiance, "Start", "Start", MapManager.TileToWorldPos(new Point(5, 5)));
+        PlacePerson("Ward", "Conlan", Reproduction.Male, new Point(5, 7), Color.White, 52f, noSkills: false, "blue1", expedition);
+        PlacePerson("Ines", "Conlan", Reproduction.Female, new Point(4, 7), Color.White, 38f, noSkills: false, "blue1", expedition);
+        PlacePerson("Tomas", "Ahlberg", Reproduction.Male, new Point(6, 7), Color.White, 29f, noSkills: false, "blue1", expedition);
+
+        AddFinishedStructure("structure:sensor", new Point(5, 10), expedition);
+        AddFinishedStructure("structure:sensor", new Point(5, 18), expedition);
+        AddFinishedStructure("structure:sensor", new Point(5, 28), expedition);
+        AddFinishedStructure("structure:sensor", new Point(5, 38), expedition);
+        Entity skimmer = new(GameData.Instance.AllEntityTypes["entity:skimmer"]);
+        AddColonyVehicle(skimmer, new Point(5, 8));
+        // NEW: face the skimmer down the map toward the passenger destinations.
+        skimmer.SetRotationAndDir(MathHelper.PiOver2);
+
+
+        var owner = expedition.OwnedEntities.ID;
+        Point destination = new Point(5, The.Map.mapTileHeight / 3);
+        // NEW: give the pilot a head start before the passenger's scouting job.
+        QueueDebugScenarioCommand(0, new Scout
+        {
+            EntityGroupID = (long)owner,
+            ZoneCommand = new ZoneCommand(new List<TilePos> { new TilePos(destination.X, destination.Y) }, destination)
+        });
+
+        Point passengerDestination = new Point(destination.X + 5, destination.Y - 8);
+        QueueDebugScenarioCommand(4, new Scout
+        {
+            EntityGroupID = (long)owner,
+            ZoneCommand = new ZoneCommand(new List<TilePos> { new TilePos(passengerDestination.X, passengerDestination.Y) }, passengerDestination)
+        });
+
+        QueueDebugScenarioCommand(17, new BreakAircraftPart(skimmer.ID, "item:skimmerMotor"));
+    }
+
     // NEW: center storage at the destination so nearby ground does not outrank the stockpile.
     public static void AircraftHaulingTest()
     {
@@ -3823,14 +3909,6 @@ public class PlaceGameEntities
             EntityGroupID = (long)owner,
             ZoneCommand = new ZoneCommand(new List<TilePos> { new TilePos(passengerDestination.X, passengerDestination.Y) }, passengerDestination)
         });
-
-		/*
-        Point localDestination = new Point(8, 9);
-        QueueDebugScenarioCommand(4, new Scout
-        {
-            EntityGroupID = (long)owner,
-            ZoneCommand = new ZoneCommand(new List<TilePos> { new TilePos(localDestination.X, localDestination.Y) }, localDestination)
-        });*/
     }
 
     private static CreateStockpile CreateStockpile(EntityGroupID owner, Point start)

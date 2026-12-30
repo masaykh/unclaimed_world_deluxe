@@ -3,6 +3,7 @@ using Microsoft.Xna.Framework;
 using UWGame.SimSide.AI.Goals;
 using UWGame.SimSide.Entities;
 using UWGame.SimSide.Entities.Body;
+using UWGame.SimSide.Entities.Containers.Components;
 using UWGame.SimSide.Entities.Locomotors;
 
 namespace UWGame.SimSide.Vehicles;
@@ -11,6 +12,7 @@ namespace UWGame.SimSide.Vehicles;
 /// BASE: an aircraft whose pilot collapses or dies in the air falls, instead of hovering where he
 /// went down forever (issue #26). Only the pilot's flight goals (GoalTakeoff, GoalFlyToPosition,
 /// GoalLand) ever moved an aircraft, and his goals end when he collapses or dies.
+/// NEW: flight-critical failure uses the same fall and impact mechanics.
 ///
 /// Lars's design (PR #30): the pilot's Brain is told - Message.MessageTypes.Collapse where a
 /// collapse starts (Entity.UpdateBiological, GoalThink on HitAndCollapse), Message.MessageTypes.Die
@@ -102,7 +104,27 @@ public static class AircraftCrash
             locomotor.VTOLLocomotor.VerticalSpeed = 0f; // the flight goals' climb is not the fall's
         }
         locomotor.BallisticLocomotor.Drop(velocity, GameData.Instance.Constants.AircraftCrash.FallGravity);
+        The.Client?.LogAircraftCrashing(aircraft); // NEW
         return true;
+    }
+
+    // NEW: a crashed aircraft that has stopped moving no longer has a pilot, and its passengers' ride is over.
+    public static void Stopped(Entity aircraft)
+    {
+        VehicleContainer vehicle = aircraft.Vehicle;
+        if (vehicle == null)
+        {
+            return;
+        }
+
+        // the pilot's own goals have failed already, so tell the others before he joins them
+        vehicle.PassengerItinerary.Clear();
+        vehicle.WaitingForPassengers = 0;
+        foreach (Entity passenger in vehicle.Passengers.ToArray())
+        {
+            passenger.SendMessage(new Message(vehicle.DrivenBy, Message.MessageTypes.RideCrashed, null));
+        }
+        vehicle.MakeDriverPassenger();
     }
 
     /// <summary>Approximate average vertical deceleration in standard g, assuming a half-metre stop.</summary>

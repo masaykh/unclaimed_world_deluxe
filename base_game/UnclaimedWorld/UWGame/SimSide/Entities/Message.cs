@@ -44,7 +44,9 @@ public struct Message
 		StartConversation,
 		ListenToConversation,
 		Interest,
-		SpeakLine
+		SpeakLine,
+		// NEW: the vehicle crashed; the ride the passenger was on will not be finished.
+		RideCrashed
 	}
 
 	public MessageTypes MessageType;
