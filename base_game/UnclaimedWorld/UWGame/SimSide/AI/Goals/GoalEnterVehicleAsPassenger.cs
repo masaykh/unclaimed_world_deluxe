@@ -157,6 +157,12 @@ namespace UWGame.SimSide.AI.Goals
 
                             AddSubgoal(new GoalTurnToFace(entity, seatLocation.ToVector2()));
 
+                            // BASE: request the passenger canopy only when boarding through its entrance.
+                            if (slot.PassengerOrCargoSlotType.Entrance.ExitDoor == ExitDoor.Door2)
+                            {
+                                AddSubgoal(new GoalWait(entity, new List<AnimConditions> { GoalEnterVehicleAsDriver.OpenCondition(false) }, 3, animationTargetEntity: vehicle));
+                            }
+
                             return;
                         }
                         else

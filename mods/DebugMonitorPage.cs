@@ -65,6 +65,8 @@ public static class DebugMonitorPage
   <label title="Stop refreshing, to read or copy"><input id="pause" type="checkbox"> pause</label>
   <button id="kill" type="button" title="Kill a living entity and create its carcass" disabled>Kill entity</button>
   <button id="destroy" type="button" disabled>Destroy entity</button>
+  <button id="damage" type="button" title="Apply 10% condition damage; parts may be destroyed" disabled>Damage</button>
+  <button id="restoreCondition" type="button" title="Restore condition and integrity; destroyed parts cannot be recovered" disabled>Restore condition</button>
   <span id="commandStatus" role="status"></span>
   <span id="status">connecting...</span>
 </header>
@@ -174,6 +176,8 @@ function updateCommandButton() {
     entityId == null || !d || d.gone || d.id !== entityId;
   $("destroy").disabled = disabled;
   $("kill").disabled = disabled || !d.canKill;
+  $("damage").disabled = disabled || !d.hasCondition;
+  $("restoreCondition").disabled = disabled || !d.hasCondition;
   const transformDisabled = $("pause").checked || !latest || !latest.game || !latest.session ||
     entityId == null || !d || d.gone || d.id !== entityId || !d.model;
   for (const name of transformNames) $(name).disabled = transformDisabled;
@@ -271,6 +275,8 @@ function scheduleTransform() {
 for (const name of transformNames) $(name).oninput = scheduleTransform;
 $("kill").onclick = () => sendCommand("kill");
 $("destroy").onclick = () => sendCommand("destroy");
+$("damage").onclick = () => sendCommand("damage");
+$("restoreCondition").onclick = () => sendCommand("restoreCondition");
 $("play").onclick = () => sendCommand("play", { animation: $("animation").value, loop: String($("loop").checked) });
 $("reset").onclick = () => { cancelTransform(); sendCommand("reset"); };
 $("filter").oninput = () => { lastList = ""; if (latest && latest.game && latest.category === category) fillList(latest); };

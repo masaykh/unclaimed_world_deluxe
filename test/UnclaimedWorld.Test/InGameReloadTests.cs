@@ -116,7 +116,7 @@ public sealed class InGameReloadTests
     public void AFailedInGameLoadIsRethrownOnTheMainThread()
     {
         MethodInfo check = typeof(Controller).GetMethod("ThrowFailedInGameLoad", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var controller = (Controller)RuntimeHelpers.GetUninitializedObject(typeof(Controller));
+        var controller = TestObjects.BlankController();
         // A game component has a finalizer, and this one was never constructed.
         GC.SuppressFinalize(controller);
         LoadingScreen previousLoadScreen = The.LoadScreen;

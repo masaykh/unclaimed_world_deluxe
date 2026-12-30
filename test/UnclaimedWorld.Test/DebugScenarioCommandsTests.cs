@@ -15,14 +15,19 @@ namespace UnclaimedWorld.Test;
 [DoNotParallelize]
 public sealed class DebugScenarioCommandsTests
 {
+    private static CreateStockpile NewStockpile() =>
+        (CreateStockpile)typeof(PlaceGameEntities).GetMethod("CreateStockpile", BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, new object[] { (EntityGroupID)42, new Point(5, 85) })!;
+
     [TestMethod]
-    public void VehicleCommandsQueueTheStockpileAtStartAndKillTheColonistAtTenSeconds()
+    public void CommandsQueuedByAScenarioComeOutAtTheirTimes()
     {
         Sim previous = The.Sim;
         var scenarios = (Dictionary<PlaceGameEntities.DebugScenarios, Tuple<StartDebugScenarioParams, PlaceGameEntities.LoadDebugScenario>>)
             typeof(PlaceGameEntities).GetField("loadScenarioFunctions", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
         var original = scenarios[PlaceGameEntities.DebugScenarios.VehicleTest];
-        var setup = typeof(PlaceGameEntities).GetMethod("QueueVehicleTestCommands", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var queueCommand = typeof(PlaceGameEntities).GetMethod("QueueDebugScenarioCommand", BindingFlags.NonPublic | BindingFlags.Static,
+            null, new[] { typeof(double), typeof(Command) }, null)!;
         try
         {
             The.Sim = new Sim
@@ -34,7 +39,11 @@ public sealed class DebugScenarioCommandsTests
                 }
             };
             scenarios[PlaceGameEntities.DebugScenarios.VehicleTest] = Tuple.Create(original.Item1,
-                new PlaceGameEntities.LoadDebugScenario(() => setup.Invoke(null, new object[] { (EntityGroupID)42, (EntityID)12345, 256 })));
+                new PlaceGameEntities.LoadDebugScenario(() =>
+                {
+                    queueCommand.Invoke(null, new object[] { 0d, NewStockpile() });
+                    queueCommand.Invoke(null, new object[] { 10d, new Kill((EntityID)12345) });
+                }));
             PlaceGameEntities.BeginRun(PlaceGameEntities.DebugScenarios.VehicleTest);
             var queue = (DebugScenarioCommandQueue)typeof(Sim).GetField("DebugScenarioCommands", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(The.Sim)!;
 
@@ -53,10 +62,9 @@ public sealed class DebugScenarioCommandsTests
     }
 
     [TestMethod]
-    public void VehicleStockpileCommandCoversThreeByThreeTilesAtOneThirdOfMapHeight()
+    public void StockpileCommandCoversThreeByThreeTiles()
     {
-        var factory = typeof(PlaceGameEntities).GetMethod("CreateVehicleTestStockpile", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var command = (CreateStockpile)factory.Invoke(null, new object[] { (EntityGroupID)42, 256 })!;
+        var command = NewStockpile();
 
         Assert.AreEqual(42L, command.EntityGroupID);
         Assert.AreEqual(Stockpile.TypesOfStockpiles.Normal, command.TypeOfStockpile);
@@ -74,17 +82,17 @@ public sealed class DebugScenarioCommandsTests
     [TestMethod]
     public void KillAndStockpileCommandsRoundTripThroughReplayXml()
     {
-        var factory = typeof(PlaceGameEntities).GetMethod("CreateVehicleTestStockpile", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var stockpile = (CreateStockpile)factory.Invoke(null, new object[] { (EntityGroupID)42, 256 })!;
+        var stockpile = NewStockpile();
         stockpile.frameCalled = 1;
         var kill = new Kill((EntityID)12345) { frameCalled = 20 };
+        var breakPart = new BreakAircraftPart((EntityID)12346, "item:skimmerMotor") { frameCalled = 30 };
         var serializer = new XmlSerializer(typeof(List<Command>));
         using var buffer = new StringWriter();
-        serializer.Serialize(buffer, new List<Command> { stockpile, kill });
+        serializer.Serialize(buffer, new List<Command> { stockpile, kill, breakPart });
         using var reader = new StringReader(buffer.ToString());
         var restored = (List<Command>)serializer.Deserialize(reader)!;
 
-        Assert.HasCount(2, restored);
+        Assert.HasCount(3, restored);
         var loadedStockpile = (CreateStockpile)restored[0];
         Assert.AreEqual(1, loadedStockpile.frameCalled);
         Assert.AreEqual(42L, loadedStockpile.EntityGroupID);
@@ -93,6 +101,10 @@ public sealed class DebugScenarioCommandsTests
         Assert.IsInstanceOfType<DebugScenarioCommand>(loadedKill);
         Assert.AreEqual(20, loadedKill.frameCalled);
         Assert.AreEqual(12345L, loadedKill.EntityID);
+        var loadedBreak = (BreakAircraftPart)restored[2];
+        Assert.AreEqual(30, loadedBreak.frameCalled);
+        Assert.AreEqual(12346L, loadedBreak.AircraftID);
+        Assert.AreEqual("item:skimmerMotor", loadedBreak.PartKey);
     }
 
     [TestMethod]
@@ -102,8 +114,10 @@ public sealed class DebugScenarioCommandsTests
         try
         {
             var kill = new Kill(EntityID.Invalid);
+            var breakPart = new BreakAircraftPart(EntityID.Invalid, "item:skimmerMotor");
             The.Sim = null!;
             Assert.ThrowsExactly<InvalidOperationException>(() => kill.Execute(false));
+            Assert.ThrowsExactly<InvalidOperationException>(() => breakPart.Execute(false));
             foreach (var mode in new[] { Sim.StartGameMode.Edit, Sim.StartGameMode.ScenarioNewGame,
                 Sim.StartGameMode.ScenarioLoadSaved, Sim.StartGameMode.DebugLoadSaved })
             {
@@ -122,6 +136,8 @@ public sealed class DebugScenarioCommandsTests
             };
             var missing = Assert.ThrowsExactly<InvalidOperationException>(() => kill.Execute(false));
             StringAssert.Contains(missing.Message, "not a living entity");
+            var missingAircraft = Assert.ThrowsExactly<InvalidOperationException>(() => breakPart.Execute(false));
+            StringAssert.Contains(missingAircraft.Message, "not airborne with parts");
         }
         finally
         {

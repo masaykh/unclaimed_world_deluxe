@@ -47,6 +47,10 @@
     <Value> is no longer functional. It has a broken part.</Value>
   </String>
   <String>
+    <Key>GuiIsCrashing_53ffdd1b8cb0</Key>
+    <Value> is crashing!</Value>
+  </String>
+  <String>
     <Key>GuiWasKilledBy0_1f2e34a69e65</Key>
     <Value>was killed by {0}.</Value>
   </String>
@@ -3641,6 +3645,79 @@ turns this off.</Value>
     <Key>GuiStartsTheSelectedScenario_1a645049383a</Key>
     <Value>Starts the selected scenario.</Value>
   </String>
+  <!-- ClientSide/Interface/VehicleSeatsPanel.cs -->
+  <String>
+    <Key>GuiSEATSANDCARGO</Key>
+    <Value>SEATS AND CARGO</Value>
+  </String>
+  <String>
+    <Key>GuiAboard</Key>
+    <Value>Aboard</Value>
+  </String>
+  <String>
+    <Key>GuiCarriedWithoutASeat_32000febef71</Key>
+    <Value>Carried without a seat.</Value>
+  </String>
+  <String>
+    <Key>GuiEmpty</Key>
+    <Value>Empty</Value>
+  </String>
+  <String>
+    <Key>GuiReserved_d3d1ffebfbaf</Key>
+    <Value>Reserved:</Value>
+  </String>
+  <String>
+    <Key>GuiHoldingCargo</Key>
+    <Value>Holding cargo</Value>
+  </String>
+  <String>
+    <Key>GuiAwaitingCargo_97842eb00742</Key>
+    <Value>Awaiting cargo: </Value>
+  </String>
+  <String>
+    <Key>GuiCargoHold</Key>
+    <Value>Cargo hold</Value>
+  </String>
+  <String>
+    <Key>GuiDriverSeat</Key>
+    <Value>Driver seat</Value>
+  </String>
+  <String>
+    <Key>GuiPilotSeat</Key>
+    <Value>Pilot seat</Value>
+  </String>
+  <String>
+    <Key>GuiPassengerSeat</Key>
+    <Value>Passenger seat</Value>
+  </String>
+  <String>
+    <Key>GuiPassengerCargo_5575df756caf</Key>
+    <Value>Passenger/cargo</Value>
+  </String>
+  <String>
+    <Key>GuiWhoeverSitsHereDrivesTheVehicle_a2fcf3cc34e4</Key>
+    <Value>Whoever sits here drives the vehicle.</Value>
+  </String>
+  <String>
+    <Key>GuiWhoeverSitsHereFliesTheAircraft_9dddba2c2d33</Key>
+    <Value>Whoever sits here flies the aircraft.</Value>
+  </String>
+  <String>
+    <Key>GuiHoldsEitherAPersonOrCargoNotBoth_c29dc97120f5</Key>
+    <Value>Holds either a person or cargo, not both.</Value>
+  </String>
+  <String>
+    <Key>GuiCanCarryOnePassenger_8f03f72171a8</Key>
+    <Value>Can carry one passenger.</Value>
+  </String>
+  <String>
+    <Key>GuiComfort0TheMostComfortableFreePassengerSeatIsTa_5454cb189710</Key>
+    <Value>Comfort: {0}. (The most comfortable free passenger seat is taken first.)</Value>
+  </String>
+  <String>
+    <Key>GuiCargoCapacity0Bulk_bab02411cb0c</Key>
+    <Value>Cargo capacity: {0} bulk.</Value>
+  </String>
   <!-- ClientSide/Interface/World_map/SiteMarker.cs -->
   <String>
     <Key>GuiDistance_95e89f0d37bf</Key>
@@ -5027,6 +5104,11 @@ THANK YOU: Lau Korsgaard (GAME DESIGN), Chris Correia (VFX), Calvin Riedy, Samue
   <String>
     <Key>GuiDetection</Key>
     <Value>Detection</Value>
+  </String>
+  <!-- SimSide/Vehicles/Aircraft.cs -->
+  <String>
+    <Key>GuiIMGoingDown_41338b6536d2</Key>
+    <Value>I'm going down!</Value>
   </String>
   <!-- UnclaimedWorld/GameStateManagement/MainMenuInterface.cs -->
   <String>

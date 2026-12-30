@@ -47,11 +47,46 @@ public sealed class DebugScenarioCommandQueueTests
     }
 
     [TestMethod]
+    public void DependentFactoryRunsAfterEarlierCommand()
+    {
+        var queue = new DebugScenarioCommandQueue();
+        var first = new TestCommand();
+        long assigned = 0;
+        bool constructed = false;
+        queue.Enqueue(TimeSpan.FromSeconds(1), first);
+        queue.Enqueue(TimeSpan.FromSeconds(1), () =>
+        {
+            constructed = true;
+            return new UWGame.SimSide.Commands.CreateMission { MissionTemplate = assigned };
+        });
+
+        Assert.IsFalse(queue.TryDequeue(TimeSpan.Zero, out _));
+        Assert.IsFalse(constructed);
+        Assert.IsTrue(queue.TryDequeue(TimeSpan.FromSeconds(1), out var firstCommand));
+        Assert.AreSame(first, firstCommand);
+        assigned = 42;
+        Assert.IsTrue(queue.TryDequeue(TimeSpan.FromSeconds(1), out var secondCommand));
+        Assert.IsTrue(constructed);
+        Assert.AreEqual(42L, ((UWGame.SimSide.Commands.CreateMission)secondCommand).MissionTemplate);
+        Assert.IsFalse(queue.TryDequeue(TimeSpan.FromSeconds(1), out _));
+    }
+
+    [TestMethod]
     public void InvalidCommandsAndTimesAreRejected()
     {
         var queue = new DebugScenarioCommandQueue();
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => queue.Enqueue(TimeSpan.FromTicks(-1), new TestCommand()));
-        Assert.ThrowsExactly<ArgumentNullException>(() => queue.Enqueue(TimeSpan.Zero, null!));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => queue.Enqueue(TimeSpan.FromTicks(-1), () => new TestCommand()));
+        Assert.ThrowsExactly<ArgumentNullException>(() => queue.Enqueue(TimeSpan.Zero, (Command)null!));
+        Assert.ThrowsExactly<ArgumentNullException>(() => queue.Enqueue(TimeSpan.Zero, (Func<Command>)null!));
         Assert.IsFalse(queue.TryDequeue(TimeSpan.Zero, out _));
+    }
+
+    [TestMethod]
+    public void FactoryReturningNullIsRejected()
+    {
+        var queue = new DebugScenarioCommandQueue();
+        queue.Enqueue(TimeSpan.Zero, () => null!);
+        Assert.ThrowsExactly<InvalidOperationException>(() => queue.TryDequeue(TimeSpan.Zero, out _));
     }
 }

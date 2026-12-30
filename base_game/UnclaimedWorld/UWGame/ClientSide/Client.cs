@@ -446,15 +446,30 @@ namespace UWGame.ClientSide
 
         public virtual void LogIsBroken(Entity entity)
         {
+            if (IsOwnedAndSeenByPlayer(entity))
+            {
+                Log.AddLogEvent(The.Client.Log.EconomicEvent, entity, UWGame.Locale.Text(" is no longer functional. It has a broken part."));
+            }
+        }
+
+        // NEW: the log puts the aircraft's linked name in front of the text.
+        public virtual void LogAircraftCrashing(Entity aircraft)
+        {
+            if (IsOwnedAndSeenByPlayer(aircraft))
+            {
+                Log.AddLogEvent(The.Client.Log.EconomicEvent, aircraft, UWGame.Locale.Text(" is crashing!"));
+            }
+        }
+
+        private static bool IsOwnedAndSeenByPlayer(Entity entity)
+        {
             if (entity.OwnedBy.HasValue && LookUpOwners.ResolveEntityOwner((IKnownEntityData)entity, out EntityGroup ownedEntities) && ownedEntities.IsOwnedByAllegiance(The.InGameUI.UIAllegiance))
             {
                 Allegiance allegiance = ownedEntities.GetAllegiance();
                 Point? mapPosition = entity.MapPosition;
-                if (mapPosition.HasValue && The.Map.TileIsOnMap(mapPosition.Value) && The.Map.GetTile(mapPosition.Value).AllegiancesThatSeeThisTile.Contains(allegiance))
-                {
-                    Log.AddLogEvent(The.Client.Log.EconomicEvent, entity, UWGame.Locale.Text(" is no longer functional. It has a broken part."));
-                }
+                return mapPosition.HasValue && The.Map.TileIsOnMap(mapPosition.Value) && The.Map.GetTile(mapPosition.Value).AllegiancesThatSeeThisTile.Contains(allegiance);
             }
+            return false;
         }
 
         //public virtual void LogIsBroken(Entity entity)

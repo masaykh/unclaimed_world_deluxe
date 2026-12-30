@@ -33,6 +33,10 @@ namespace VehiclePipeline
         }
 
 
+        // NEW: per-texture dirt uses straight alpha, as expected by Vehicle.fx.
+        [DefaultValue(false)]
+        public bool StraightDirtMapAlpha { get; set; }
+
         private string detailsMap = "";       
         /// <summary>
         /// the details map texture is excluded from color replacement operations (and dirt too?)
@@ -142,10 +146,28 @@ namespace VehiclePipeline
             customMaterial.Textures.Add("EnvironmentMap", new ExternalReference<TextureContent>(envmap));
             customMaterial.OpaqueData.Add("EnvironmentMapEnabled", true);
 
+            // NEW: build per-texture dirt separately so its alpha is not premultiplied or color-keyed.
+            ExternalReference<TextureContent> straightDirtMap = null;
             if (!string.IsNullOrEmpty(DirtMap))
             {
                 string dirtmap = Path.GetFullPath(DirtMap);
-                customMaterial.Textures.Add("DirtMap", new ExternalReference<TextureContent>(dirtmap));
+                var dirtTexture = new ExternalReference<TextureContent>(dirtmap);
+                if (StraightDirtMapAlpha)
+                {
+                    var processor = new TextureProcessor
+                    {
+                        ColorKeyEnabled = false,
+                        GenerateMipmaps = GenerateMipmaps,
+                        PremultiplyAlpha = false,
+                        ResizeToPowerOfTwo = ResizeTexturesToPowerOfTwo,
+                        TextureFormat = TextureFormat
+                    };
+                    straightDirtMap = context.BuildAsset<TextureContent, TextureContent>(dirtTexture, new TextureImporter(), processor);
+                }
+                else
+                {
+                    customMaterial.Textures.Add("DirtMap", dirtTexture);
+                }
                 customMaterial.OpaqueData.Add("DirtMapEnabled", true);
             }
 
@@ -158,7 +180,10 @@ namespace VehiclePipeline
 
 
             // Chain to the base material processor.
-            return base.Process(customMaterial, context);
+            MaterialContent result = base.Process(customMaterial, context);
+            if (straightDirtMap != null)
+                result.Textures.Add("DirtMap", straightDirtMap);
+            return result;
         }
     }
 }

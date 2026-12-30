@@ -92,6 +92,12 @@ namespace UWGame.SimSide.AI.Goals
                 return;
             }
             vehicleComponent = Aircraft.Vehicle;
+            // NEW: do not reset vertical motion when the aircraft has begun to crash.
+            if (!Vehicles.Aircraft.CheckAircraftFlightCondition(Aircraft, out bool crashInProgress))
+            {
+                Status = crashInProgress ? Status.Active : Status.Failed;
+                return;
+            }
 
             // NEW (issue #33): one last look at the reserved spot before coming down on it. If it
             // went bad after GoalFlyToPosition's last check, fail while still in the air: GoalThink
@@ -158,7 +164,13 @@ namespace UWGame.SimSide.AI.Goals
 
         protected override void ProcessWhileActive(GameTime elapsed)
         {
-            //if status is inactive, call Activate()           
+            // NEW: an engine can fail during descent too.
+            if (!Vehicles.Aircraft.CheckAircraftFlightCondition(Aircraft, out bool crashInProgress))
+            {
+                Status = crashInProgress ? Status.Active : Status.Failed;
+                return;
+            }
+            //if status is inactive, call Activate()
             /*    ActivateIfInactive();
 
                 if (Status == Goals.Status.Active)

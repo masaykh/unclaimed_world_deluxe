@@ -13,6 +13,7 @@ platforms=GL
 for platform in $platforms; do
   echo "==> verifying new assets for $platform"
   sh tools/build/39-build-new-assets.sh --platform "$platform" --stage "$WORK/$platform"
+  sh tools/ModelPipeline/test/verify_dirt_maps.sh "$platform"
   for asset in \
 	Models/skimmerNew.xnb \
 	Sounds/vehicles/skimmer.xnb \

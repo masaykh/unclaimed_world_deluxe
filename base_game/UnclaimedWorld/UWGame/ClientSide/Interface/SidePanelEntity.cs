@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using UWGame.ClientSide.Interface.Controls;
@@ -9,6 +9,7 @@ using UWGame.SimSide;
 using UWGame.SimSide.AI;
 using UWGame.SimSide.AI.Goals;
 using UWGame.SimSide.Entities;
+using UWGame.SimSide.Entities.Containers.Components;
 using WindowSystem;
 
 namespace UWGame.ClientSide.Interface;
@@ -20,6 +21,8 @@ public class SidePanelEntity : RosterPanel
 	private CollapsablePanel cpCarrying;
 
 	private Grid grdCarrying;
+
+	private VehicleSeatsPanel vehicleSeats;
 
 	private List<CategoryPanelAndData> customPanels = new List<CategoryPanelAndData>();
 
@@ -41,6 +44,8 @@ public class SidePanelEntity : RosterPanel
 		int value = 20;
 		new UIComponent(The.InGameUI.gui);
 		RosterPanel.AddCollapsablePanelAndGrid(The.InGameUI.gui, outerGrid, UWGame.Locale.Text("ITEMS"), value, out cpCarrying, out grdCarrying, Grid.SelectabilityOptions.None, 17);
+		vehicleSeats = new VehicleSeatsPanel(outerGrid);
+
 		AddPresentationPanel(outerGrid, customPanels, GameData.Instance.CustomSidePanelData);
 	}
 
@@ -258,10 +263,26 @@ public class SidePanelEntity : RosterPanel
 	{
 		outerGrid.BeginAddingEntries();
 		PopulateContains(entityData);
-		PopulateCustomPanels(entityData, customPanels, outerGrid);
+		// NEW: a vehicle's seat list takes the place of the occupant list.
+		string replacedCategory = vehicleSeats.Populate(entityData) ? "occupantsCategory" : null;
+		PopulateCustomPanels(entityData, customPanels, outerGrid, replacedCategory);
+		OrderStatusPanel(entityData);
 		RefreshEntityTypeButton(entityData);
 		outerGrid.Sort((UIComponent u) => u.OrderByTag1, Grid.Sorting.Ascending);
 		outerGrid.EndAddingEntries();
+	}
+
+	// NEW: a vehicle's STATUS comes after everything else, including what it contains.
+	private void OrderStatusPanel(IKnownEntityData entityData)
+	{
+		bool isVehicle = entityData?.EntityType.ContainerType is VehicleContainerType;
+		foreach (CategoryPanelAndData customPanel in customPanels)
+		{
+			if (customPanel.Category.KeyName == "statusCategory")
+			{
+				customPanel.Panel.OrderByTag1 = isVehicle ? int.MaxValue : customPanel.Category.PanelSortOrder;
+			}
+		}
 	}
 
 	private void RefreshEntityTypeButton(IKnownEntityData entityData)
@@ -288,7 +309,7 @@ public class SidePanelEntity : RosterPanel
 		}
 	}
 
-	public static void PopulateCustomPanels(IKnownEntityData entityData, List<CategoryPanelAndData> customPanels, Grid outerGrid)
+	public static void PopulateCustomPanels(IKnownEntityData entityData, List<CategoryPanelAndData> customPanels, Grid outerGrid, string hiddenCategory = null)
 	{
 		bool flag = true;
 		IHasExposedProperties hasExposedProperties = entityData as Entity;
@@ -304,7 +325,7 @@ public class SidePanelEntity : RosterPanel
 		{
 			int? numberOfItems = null;
 			bool flag2 = false;
-			if (flag)
+			if (flag && (hiddenCategory == null || customPanel.Category.KeyName != hiddenCategory))
 			{
 				flag2 = PresentationTypeCategoryProcessor.DisplayCategory(customPanel.Category, hasExposedProperties, customPanel.Grid, ref numberOfItems);
 				customPanel.Panel.Summary = "";

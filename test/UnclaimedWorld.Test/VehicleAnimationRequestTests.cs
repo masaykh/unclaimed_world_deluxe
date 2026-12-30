@@ -9,6 +9,7 @@ using UWGame.SimSide;
 using UWGame.SimSide.AI.Goals;
 using UWGame.SimSide.AllGameData;
 using UWGame.SimSide.Entities;
+using UWGame.SimSide.Entities.Containers;
 using UWGame.SimSide.Entities.Containers.Components;
 using UWGame.SimSide.Entities.Locomotors;
 using UWGame.SimSide.Snapshots;
@@ -26,6 +27,7 @@ public sealed class VehicleAnimationRequestTests
     private Entity skimmer = null!;
     private Entity pilot = null!;
     private Sim? oldSim;
+    private Constants? oldConstants;
     private Dictionary<string, TriggerType>? previousTriggerTypes;
 
     private sealed class ScalarRenderable : Renderable
@@ -56,10 +58,12 @@ public sealed class VehicleAnimationRequestTests
         LookUpGoals.Create();
         Trigger.CreateLookupCollection();
         Trigger.CreateSleepyLookupCollection();
+        oldConstants = GameData.Instance.Constants;
+        GameData.Instance.Constants = new Constants();
         oldSim = The.Sim;
         The.Sim = (Sim)RuntimeHelpers.GetUninitializedObject(typeof(Sim));
         typeof(Sim).GetField("gameplayRandomGenerator", AnyInstance)!.SetValue(The.Sim, new RandomGenerator(1, RandomGenerator.GeneratorType.Sim));
-        var controller = (Controller)RuntimeHelpers.GetUninitializedObject(typeof(Controller));
+        var controller = TestObjects.BlankController();
         typeof(Controller).GetField("recorder", AnyInstance)!.SetValue(controller, new Recorder(controller));
         typeof(Controller).GetField("replayer", AnyInstance)!.SetValue(controller, new Replayer(null!, controller, null!));
         typeof(GameScreen).GetProperty("Controller")!.SetValue(The.Sim, controller);
@@ -121,6 +125,7 @@ public sealed class VehicleAnimationRequestTests
                 updater.RemoveIDEntry();
         }
         The.Sim = oldSim!;
+        GameData.Instance.Constants = oldConstants!;
         if (previousTriggerTypes != null)
         {
             GameData.Instance.AllTriggerTypes.Clear();
@@ -161,6 +166,47 @@ public sealed class VehicleAnimationRequestTests
         Assert.AreEqual(1d, wait.TimeLeftInSeconds);
         goal.Terminate();
         Assert.HasCount(0, skimmer.Renderable.ParallelAnimationConditions);
+    }
+
+    [TestMethod]
+    public void LatePickupClosesPassengerCanopyAfterBoardingAndBeforeTakeoff()
+    {
+        var goal = StartTakeoff();
+        var passenger = NewEntity(9503);
+        try
+        {
+            var vehicle = skimmer.Vehicle;
+            var destination = new Vector3(150f, 200f, 0f);
+            typeof(GoalTakeoff).GetMethod("QueuePassengerPickup", AnyInstance)!
+                .Invoke(goal, new object[] { passenger, destination });
+            Assert.AreEqual(1, vehicle.WaitingForPassengers);
+            Assert.HasCount(1, vehicle.PassengerItinerary);
+            Assert.AreSame(passenger, vehicle.PassengerItinerary[0].Entity);
+            Assert.AreEqual(destination, vehicle.PassengerItinerary[0].Destination);
+            Assert.HasCount(3, goal.Subgoals);
+            goal.ProcessSubgoals(Seconds(3));
+            Assert.HasCount(0, skimmer.Renderable.ParallelAnimationConditions);
+
+            vehicle.Passengers.Add(passenger);
+            goal.ProcessSubgoals(Seconds(0));
+            Assert.AreEqual(0, vehicle.WaitingForPassengers);
+            Assert.HasCount(0, skimmer.Renderable.ParallelAnimationConditions);
+            goal.ProcessSubgoals(Seconds(0));
+            var close = skimmer.Renderable.ParallelAnimationConditions.Single();
+            Assert.AreEqual(AnimAction.Containing, close.Action);
+            var expected = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Passenger);
+            Assert.AreEqual(expected.Bits, close.Modifiers.Bits);
+            Assert.AreEqual(3d, ((GoalWait)goal.Subgoals.Peek()).TimeLeftInSeconds);
+            Assert.AreEqual(Status.Active, goal.ProcessSubgoals(Seconds(2)));
+            Assert.HasCount(1, skimmer.Renderable.ParallelAnimationConditions);
+            Assert.AreEqual(Status.Completed, goal.ProcessSubgoals(Seconds(1)));
+            Assert.HasCount(0, skimmer.Renderable.ParallelAnimationConditions);
+        }
+        finally
+        {
+            goal.Terminate();
+            passenger.RemoveIDEntry();
+        }
     }
 
     [TestMethod]
@@ -269,6 +315,84 @@ public sealed class VehicleAnimationRequestTests
         Assert.HasCount(6, skimmer.Renderable.ParallelAnimationConditions);
         loaded.Terminate();
         Assert.HasCount(0, skimmer.Renderable.ParallelAnimationConditions);
+    }
+
+    [TestMethod]
+    public void PassengerBoardingOpensCanopyAfterApproachAndTurn()
+    {
+        var goal = StartPassengerBoarding(ExitDoor.Door2);
+        try
+        {
+            Assert.AreEqual(Status.Active, goal.Status);
+            Assert.HasCount(3, goal.Subgoals);
+            var steps = goal.Subgoals.ToArray();
+            Assert.IsInstanceOfType<GoalMoveToPosition>(steps[0]);
+            Assert.IsInstanceOfType<GoalTurnToFace>(steps[1]);
+            var wait = (GoalWait)steps[2];
+            Assert.AreEqual(3d, wait.MaxTimeToWait);
+            Assert.HasCount(0, skimmer.Renderable.ParallelAnimationConditions);
+
+            steps[0].Status = Status.Completed;
+            goal.ProcessSubgoals(Seconds(0));
+            Assert.HasCount(0, skimmer.Renderable.ParallelAnimationConditions);
+            steps[1].Status = Status.Completed;
+            goal.ProcessSubgoals(Seconds(0));
+            var condition = skimmer.Renderable.ParallelAnimationConditions.Single();
+            Assert.AreEqual(AnimAction.Containing, condition.Action);
+            var expected = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Pre, (int)AnimModifier.Passenger);
+            Assert.AreEqual(expected.Bits, condition.Modifiers.Bits);
+            Assert.HasCount(0, pilot.Renderable.ParallelAnimationConditions);
+            wait.Process(Seconds(2));
+            Assert.AreEqual(Status.Active, wait.Status);
+            wait.Process(Seconds(1));
+            Assert.AreEqual(Status.Completed, wait.Status);
+            Assert.HasCount(0, skimmer.Renderable.ParallelAnimationConditions);
+        }
+        finally
+        {
+            goal.Terminate();
+            skimmer.Vehicle.Slots[0].Destroy();
+        }
+    }
+
+    [TestMethod]
+    public void PassengerBoardingAtRearDoesNotOpenPassengerCanopy()
+    {
+        var goal = StartPassengerBoarding(ExitDoor.Door3);
+        try
+        {
+            Assert.HasCount(2, goal.Subgoals);
+            Assert.HasCount(0, skimmer.Renderable.ParallelAnimationConditions);
+        }
+        finally
+        {
+            goal.Terminate();
+            skimmer.Vehicle.Slots[0].Destroy();
+        }
+    }
+
+    private CompositeGoal StartPassengerBoarding(ExitDoor door)
+    {
+        PassengerOrCargoSlot.CreateLookupCollection();
+        typeof(Entity).GetProperty("EntityType")!.SetValue(pilot, new EntityType { LocomotorType = new LocomotorType() });
+        var type = (VehicleContainerType)skimmer.EntityType.ContainerType;
+        var seatType = new PassengerOrCargoSlotType
+        {
+            Entrance = new Entrance { ExitDoor = door },
+            PassengerSlotType = new PassengerSlotType { Comfort = 1f }
+        };
+        type.PassengerOrCargoSlotTypes = new[] { seatType };
+        type.Initialize();
+        var vehicle = skimmer.Vehicle;
+        vehicle.Parent = skimmer;
+        vehicle.Slots = new List<PassengerOrCargoSlot>
+        {
+            new PassengerOrCargoSlot(vehicle) { PassengerOrCargoSlotType = seatType, PassengerSlot = new PassengerSlot() }
+        };
+        var goalType = typeof(Goal).Assembly.GetType("UWGame.SimSide.AI.Goals.GoalEnterVehicleAsPassenger", throwOnError: true)!;
+        var goal = (CompositeGoal)Activator.CreateInstance(goalType, pilot, skimmer, null, null, null)!;
+        goal.ActivateIfInactive();
+        return goal;
     }
 
     [TestMethod]

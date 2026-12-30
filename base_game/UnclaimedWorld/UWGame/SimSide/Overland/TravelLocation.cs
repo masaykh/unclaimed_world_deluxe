@@ -10,21 +10,22 @@ namespace UWGame.SimSide.Overland;
 
 public struct TravelLocation
 {
-	private readonly long? allegianceID;
+	private long? allegianceID;
 
-	private readonly long siteID;
+	private long siteID;
 
-	private readonly long? expeditionID;
+	private long? expeditionID;
 
-	private readonly long? terminalEntityID;
+	private long? terminalEntityID;
 
-	public long? AllegianceID => allegianceID;
+	// BASE: writable properties let mission command replays retain their travel locations.
+	public long? AllegianceID { get => allegianceID; set => allegianceID = value; }
 
-	public long SiteID => siteID;
+	public long SiteID { get => siteID; set => siteID = value; }
 
-	public long? ExpeditionID => expeditionID;
+	public long? ExpeditionID { get => expeditionID; set => expeditionID = value; }
 
-	public long? TerminalEntityID => terminalEntityID;
+	public long? TerminalEntityID { get => terminalEntityID; set => terminalEntityID = value; }
 
 	public TravelLocation(TravelLocation original)
 	{

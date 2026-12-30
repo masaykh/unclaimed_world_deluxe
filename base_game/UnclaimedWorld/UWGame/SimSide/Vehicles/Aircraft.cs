@@ -1,12 +1,14 @@
 using Microsoft.Xna.Framework;
+using UWGame.SimSide.AI.Goals;
 using UWGame.SimSide.Entities;
 using UWGame.SimSide.Entities.Containers.Components;
+using UWGame.SimSide.Entities.Locomotors;
 using UWGame.SimSide.Snapshots;
 
 namespace UWGame.SimSide.Vehicles;
 
 /// <summary>
-/// This class is now mainly used to control animation. Not a client class though.
+/// NEW: simulation-side aircraft animation state and flight-condition checks.
 /// </summary>
 public class Aircraft : ISnapshot
 {
@@ -15,6 +17,63 @@ public class Aircraft : ISnapshot
 	public float LeftDuctFanAngle;
 
 	public float PropellerSpeed;
+
+	// NEW: only configured flight-critical parts, not the aggregate broken-part flag, stop flight.
+	public static bool HasFlightCriticalFailure(Entity aircraft)
+	{
+		if (aircraft.Integrity.HasValue && aircraft.Integrity.Value <= 0f)
+		{
+			return true;
+		}
+
+		var requiredParts = (aircraft.EntityType.ContainerType as VehicleContainerType)?.Aircraft?.FlightCriticalParts;
+		if (requiredParts == null)
+		{
+			return false;
+		}
+
+		foreach (var requirement in requiredParts)
+		{
+			int working = 0;
+			if (aircraft.Parts != null)
+			{
+				foreach (Entity part in aircraft.Parts)
+				{
+					if (part.EntityType.KeyName == requirement.Key && Entity.IsFunctional(part))
+					{
+						working++;
+					}
+				}
+			}
+			if (working < requirement.Value)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// NEW: flight goals must not steer while the crash locomotor owns the aircraft.
+	public static bool CheckAircraftFlightCondition(Entity aircraft, out bool crashInProgress)
+	{
+		Locomotor.Mode mode = aircraft.Locomotor.CurrentMoveMode;
+		crashInProgress = mode == Locomotor.Mode.Ballistic || mode == Locomotor.Mode.Sliding;
+		if (crashInProgress)
+		{
+			return false;
+		}
+		if (!HasFlightCriticalFailure(aircraft))
+		{
+			return true;
+		}
+		crashInProgress = GoalExitVehicle.IsAirborne(aircraft) && AircraftCrash.Start(aircraft);
+		if (crashInProgress)
+		{
+			// Only here: a pilot who collapsed or died (AircraftCrash.PilotDown) says nothing.
+			aircraft.Vehicle?.DrivenBy?.Intelligence?.Remark("goingDown", UWGame.Locale.Text("I'm going down!"), 4f);
+		}
+		return false;
+	}
 
 	// NEW: duct and propeller animation moved from GoalFlyToPosition.
 	public void SetFansAngle(Entity aircraft, float previousMoveSpeed, float headingDifference, float elapsedTime)

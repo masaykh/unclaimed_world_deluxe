@@ -173,8 +173,36 @@ using `FbxImporter` and `AnimatedVehicleProcessor`.
   `wheel_front_left_joint` / `wheel_front_right_joint` for wheels that steer
   (`SteerableFrontWheels`). Add an empty named `DriversSeat` where the driver goes. The node
   names come through as the model's bones.
-- **One 256×256 TGA** (a power of two), assigned in the material and saved next to the FBX.
-  A details map and a dirt map (also 256) are optional, as the MULE's are.
+- **Base textures:** use power-of-two TGAs, assigned in the materials and saved next to the FBX.
+  A details map and dirt maps are optional; the MULE uses 256×256 maps.
+
+**Dirt on multi-texture vehicles.** In Blender, use the existing UVs and Texture Paint to paint a
+separate RGBA image for each base texture that needs dirt. RGB is the dirt color; alpha is its
+coverage (transparent means clean). Save each image separately, for example as a power-of-two
+TGA. Preview by mixing it over the base color with its alpha; Blender's preview does not reproduce
+all of the game's lighting. Do not paint the dirt into the base texture if it should vary with
+condition.
+
+Add a `DirtMaps` processor parameter to the model's `Content.mgcb` entry. Each key is the exact,
+case-sensitive filename of an imported base texture, including its extension; each value is the
+corresponding dirt image path relative to `assets/Content`. Separate pairs with `|`, on one line:
+
+```text
+/processorParam:DirtMaps=skeeter_hull_texture_base.tga,Models/skimmer_hull_dirt.tga|skeeter_door_texture_base.tga,Models/skimmer_door_dirt.tga
+```
+
+This is an example: create those images before building. Materials whose base texture is not listed,
+including untextured glass, receive no dirt map. Materials sharing a base texture share its dirt
+map; overlapping UV islands share paint. Missing images, unmatched or duplicate keys and malformed
+entries fail the new-assets build. Use commas as shown: MGCB silently ignores parameters containing
+extra `=` or `:` characters. The maps are compiled with straight alpha, without color keying. The shader
+multiplies their alpha by `1 - condition`, so a pristine vehicle shows no dirt; dirt also reduces
+specular highlights and reflections. Already-baked grunge in a base texture remains visible.
+
+The original `/processorParam:DirtMap=Models/example.tga` still applies one shared map to every
+material with its previous processing. It cannot be combined with `DirtMaps`. Run the new-assets
+build after saving the images and changing the parameter; no FBX export is needed if the model and
+its UVs were not changed.
 
 **The studio's own FBX files.** The 247 original sources in `assets/Content/Models` are ASCII
 FBX 6.1; the later `skimmerNew.fbx` is a new asset. mgcb's Assimp can't read the original files.
@@ -360,6 +388,21 @@ For a mod: code called from `Sim` (entities, goals, systems) runs once per step,
 drawn frame, and sees the frame's time. A constant you add per update is now per 1/60 s — but
 multiply by the elapsed time anyway, so it also holds with the setting `OFF`.
 
+### Trade arrival debug scenario
+
+`TradeArrivalTest` starts a trader-owned skimmer carrying preloaded colony-owned goods on an
+outbound and return overland mission to the colony's helipad. The existing arrival behavior places
+it at the terminal directly and unloads the goods; departure also transfers it off-site directly.
+The scenario does not perform a purchase, and the trader has no configured hire price.
+
+### Aircraft part failure debug scenario
+
+`AircraftPartFailureTest` orders a skimmer on a long scouting flight. At 30 unpaused simulation
+seconds its landing gear breaks; it should keep flying. At 35 seconds a motor breaks and it should
+fall through the same crash mechanics used for pilot loss. The scheduled damage commands require the
+skimmer to be airborne and are recorded in replays. Aircraft types can specify minimum working direct
+part counts in `AircraftType.FlightCriticalParts`; the skimmer requires both motors.
+
 ### Scheduling commands in debug scenarios
 
 A registered debug scenario's setup method in `PlaceGameEntities` can schedule an existing command,
@@ -378,6 +421,11 @@ frame at or after their time, before that frame advances the simulation; a frame
 simulation steps, so execution is not necessarily at the exact step or second. Equal-time commands
 run in the order queued. A paused simulation's clock does not advance, so a later command cannot
 resume it by itself.
+
+A command may also be supplied as a factory, evaluated when it is dispatched. This lets a later
+command use an ID assigned by an earlier one; `TradeArrivalTest` queues `CreateMissionTemplate`
+first and constructs `CreateMission` after the template has received its ID. Mission command
+recordings retain their travel locations, route distance and bearing for replay.
 
 Commands use `Controller.StoreAndExecuteCommand` and are recorded when recording is enabled.
 Command and hybrid replays execute their recorded commands instead of the scenario queue; interface

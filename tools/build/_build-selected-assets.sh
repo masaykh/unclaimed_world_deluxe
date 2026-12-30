@@ -94,6 +94,11 @@ while IFS= read -r asset; do
 	inentry {
 	  print
 	  if ($0 == "/processor:SoundEffectProcessor") soundprocessor++
+	  # MGCB silently ignores processor parameters containing extra = or : characters.
+	  if ($0 ~ /^\/processorParam:DirtMaps[=:]/) {
+		dirtmaps++; value=substr($0, length("/processorParam:DirtMaps=") + 1)
+		if (value ~ /[=:]/) badDirtMaps=1
+	  }
 	  if (index($0, "/build:") == 1) {
 		build=substr($0, 8); n=split(build, parts, ";")
 		if (n > 2 || parts[1] != asset || (n == 2 && parts[2] == "")) bad=1
@@ -101,6 +106,9 @@ while IFS= read -r asset; do
 	  }
 	}
 	END {
+	  if (badDirtMaps || dirtmaps > 1) {
+		print "FATAL: DirtMaps must appear once and use filename,path pairs separated by | (no extra = or :): " asset > "/dev/stderr"; exit 1
+	  }
 	  if (count != 1 || builds != 1 || bad || (kind == "sounds" && soundprocessor != 1) || target ~ /^\// || target ~ /(^|\/)\.\.?(\/|$)/ || target ~ /\/\// || target ~ /[;\\[:cntrl:]]/ || target ~ /[[:space:]]$/ || target !~ /\.[^.\/]+$/) {
 		print "FATAL: invalid or non-unique Content.mgcb entry for " asset > "/dev/stderr"; exit 1
 	  }

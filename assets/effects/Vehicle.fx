@@ -96,7 +96,7 @@ uniform const float3	SpecularColor	: register(c8) = 0;
 uniform const float		SpecularPower	: register(c9) = 0;
 
 uniform const float		Reflectivity = 0.5f;
-uniform const float		DirtLevel = 0; // Grime/grunge is zero until Morten separates the basictexture and grunge.
+uniform const float		DirtLevel = 0; // 0 is default, in game, the value is 1 - Condition, so that a new vehicle has no dirt, and a vehicle in poor condition is very dirty. DirtLevel is used to blend between the base texture and the dirt texture, and also to reduce the amount of reflection from the environment map.
 
 //-----------------------------------------------------------------------------
 // Lights

@@ -43,6 +43,7 @@ namespace UWGame.Control.Commands;
 [XmlInclude(typeof(AddCredits))]
 // NEW: debug scenario commands must also round-trip through recorded replays.
 [XmlInclude(typeof(Kill))]
+[XmlInclude(typeof(BreakAircraftPart))]
 public abstract class Command
 {
 	public int frameCalled;

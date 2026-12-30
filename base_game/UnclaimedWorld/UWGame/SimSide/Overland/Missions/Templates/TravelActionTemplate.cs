@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Xml.Serialization;
 using UWGame.SimSide.AI;
 using UWGame.SimSide.Allegiances;
 using UWGame.SimSide.Buildings;
@@ -28,11 +27,10 @@ public class TravelActionTemplate : MissionActionTemplate
 
 	public override ActionTypes ActionType => ActionTypes.Travel;
 
-	[XmlIgnore]
-	public double Distance { get; private set; }
+	// BASE: CreateMissionTemplate's replay must retain the route computed before it was recorded.
+	public double Distance { get; set; }
 
-	[XmlIgnore]
-	public double? Bearing { get; private set; }
+	public double? Bearing { get; set; }
 
 	public TravelActionTemplate(MissionStopTemplate missionStopTemplate, MissionStopTemplate to)
 		: base(missionStopTemplate, allowDeleting: false)

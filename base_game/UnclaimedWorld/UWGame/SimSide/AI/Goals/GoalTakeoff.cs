@@ -225,12 +225,26 @@ namespace UWGame.SimSide.AI.Goals
                 return false;
             }
 
-            vehicleComponent.PassengerItinerary.Add(new Passenger(null, 0, request.To, passenger));
-            vehicleComponent.WaitingForPassengers++;
-
             // BASE: send the vehicle position before the wait can activate; GoalFollowPath computes the offset.
-            passenger.SendMessage(new Message(entity, Message.MessageTypes.GoToRendezvousPoint, aircraft.PlaySiteLocation));
+            passenger.SendMessage(new Message(entity, Message.MessageTypes.GoToRendezvousPoint, Aircraft.PlaySiteLocation));
+            QueuePassengerPickup(passenger, request.To);
             return true;
+        }
+
+        private void QueuePassengerPickup(Entity passenger, Vector3 destination)
+        {
+            vehicleComponent.PassengerItinerary.Add(new Passenger(null, 0, destination, passenger));
+            vehicleComponent.WaitingForPassengers++;
+            AddSubgoal(new GoalWaitForPassenger(entity, 12, passenger));
+            // BASE: close the passenger canopy after a pickup accepted during takeoff.
+            AddSubgoal(new GoalWait(entity, new List<AnimConditions>
+            {
+                new AnimConditions
+                {
+                    Action = AnimAction.Containing,
+                    Modifiers = new BitMask64(typeof(AnimModifier), (int)AnimModifier.Passenger)
+                }
+            }, 3d, animationTargetEntity: Aircraft));
         }
 
         // NEW: the passenger must save more time than the pilot's estimated pickup delay.
@@ -281,6 +295,12 @@ namespace UWGame.SimSide.AI.Goals
                 return;
             }
             vehicleComponent = Aircraft.Vehicle;
+            // NEW: do not start engines or reset a crash's motion on a failed aircraft.
+            if (!Vehicles.Aircraft.CheckAircraftFlightCondition(Aircraft, out bool crashInProgress))
+            {
+                Status = crashInProgress ? Status.Active : Status.Failed;
+                return;
+            }
 
             // BASE: a completed landing leaves one-shot stop requests on the aircraft; clear them
             // before a later takeoff so its next landing can request the clips again.
@@ -502,7 +522,13 @@ namespace UWGame.SimSide.AI.Goals
 
         protected override void ProcessWhileActive(GameTime elapsed)
         {
-            //if status is inactive, call Activate()           
+            // NEW: check even while waiting for the ground sequence or climbing.
+            if (!Vehicles.Aircraft.CheckAircraftFlightCondition(Aircraft, out bool crashInProgress))
+            {
+                Status = crashInProgress ? Status.Active : Status.Failed;
+                return;
+            }
+            //if status is inactive, call Activate()
             /*   ActivateIfInactive();
 
                if (Status == Goals.Status.Active)

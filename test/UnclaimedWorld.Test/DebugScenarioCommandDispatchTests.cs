@@ -26,7 +26,8 @@ public sealed class DebugScenarioCommandDispatchTests
         }
     }
 
-    private static readonly MethodInfo QueueDebugScenarioCommand = typeof(PlaceGameEntities).GetMethod("QueueDebugScenarioCommand", BindingFlags.Static | BindingFlags.NonPublic)!;
+    private static readonly MethodInfo QueueDebugScenarioCommand = typeof(PlaceGameEntities).GetMethod("QueueDebugScenarioCommand",
+        BindingFlags.Static | BindingFlags.NonPublic, null, new[] { typeof(double), typeof(Command) }, null)!;
 
     private static Sim DebugSim() => new Sim
     {
@@ -48,7 +49,7 @@ public sealed class DebugScenarioCommandDispatchTests
         var previousLoadScreen = The.LoadScreen;
         var scenarios = Scenarios();
         var originalScenario = scenarios[PlaceGameEntities.DebugScenarios.EmptyMap];
-        var controller = (Controller)RuntimeHelpers.GetUninitializedObject(typeof(Controller));
+        var controller = TestObjects.BlankController();
         GC.SuppressFinalize(controller);
         var replayer = new Replayer(null!, controller, null!);
         typeof(Controller).GetField("replayer", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(controller, replayer);
