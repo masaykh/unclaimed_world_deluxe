@@ -974,7 +974,10 @@ public class BaseDataLoader : DataLoader
 		entityType.SummaryDescription = "VTOL utility aircraft";
 		entityType.ThumbnailBig = "skimmerDark";
 		entityType.WorldMapIcon = "skimmer_map_icon";
-		entityType.CommunicatorType = new CommunicatorType
+        // the skimmer requires a communicatortype for offmap communication.
+        // this in turn requires a sensortype and an intelligencetype.
+		// this means that the skimmer will never be in FOW!
+        entityType.CommunicatorType = new CommunicatorType
 		{
 			Method = CommunicationMethod.Satellite
 		};
